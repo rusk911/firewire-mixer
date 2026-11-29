@@ -20,7 +20,9 @@ use firewire_dice_protocols::tcat::extension::{
     TcatExtensionSectionPartialMutableParamsOperation,
 };
 use firewire_dice_protocols::tcat::global_section::GlobalParameters;
-use firewire_dice_protocols::tcat::tcd22xx_spec::Tcd22xxSpecification;
+use firewire_dice_protocols::tcat::tcd22xx_spec::{
+    Tcd22xxAvailableBlocks, Tcd22xxOperation, Tcd22xxSpecification,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::families::DeviceFamily;
@@ -79,6 +81,7 @@ struct CachedMatrix {
     sections: ExtensionSections,
     caps: ExtensionCaps,
     mixer_inputs: Vec<DstBlk>,
+    meter_destinations: Vec<DstBlk>,
     coefficients: MixerCoefficientParams,
     state: MatrixState,
 }
@@ -94,6 +97,7 @@ pub(super) enum ProtocolKind {
 trait MatrixProtocol:
     TcatExtensionOperation
     + Tcd22xxSpecification
+    + Tcd22xxOperation
     + TcatExtensionCapsSectionOperation
     + TcatExtensionSectionParamsOperation<MixerCoefficientParams>
     + TcatExtensionSectionParamsOperation<RouterParams>
@@ -106,6 +110,7 @@ trait MatrixProtocol:
 impl<T> MatrixProtocol for T where
     T: TcatExtensionOperation
         + Tcd22xxSpecification
+        + Tcd22xxOperation
         + TcatExtensionCapsSectionOperation
         + TcatExtensionSectionParamsOperation<MixerCoefficientParams>
         + TcatExtensionSectionParamsOperation<RouterParams>
@@ -324,10 +329,10 @@ impl MatrixStore {
                                 .into_iter()
                                 .map(round_meter_db)
                                 .collect(),
-                            destination_peaks: peaks.0.0.iter().map(|entry| DestinationPeak {
-                                port_id: destination_port_id(entry.dst),
-                                peak_db: round_meter_db(peak_to_db(entry.peak)),
-                            }).collect(),
+                            destination_peaks: destination_peak_values(
+                                &peaks,
+                                &cached.meter_destinations,
+                            ),
                             error: None,
                         });
                     }
@@ -443,6 +448,22 @@ fn read_matrix_for<P: MatrixProtocol>(
     }
 
     let rate_mode = RateMode::from_sampling_transfer_frequency(global.current_rate);
+
+    // Detect the destination blocks actually supported by this device.
+    // PeakParams may also contain reserved or internal descriptors that
+    // are not valid router destinations.
+    let mut available = Tcd22xxAvailableBlocks::default();
+    P::detect_available_blocks(
+        transport.request(),
+        transport.node(),
+        &sections,
+        &caps,
+        rate_mode,
+        &mut available,
+        TRANSACTION_TIMEOUT_MS,
+    )
+    .map_err(|error| format!("Failed to detect DICE meter destinations: {error}"))?;
+
     let mixer_inputs = P::compute_avail_mixer_blk_pair(&caps, rate_mode).1;
     let mixer_outputs = (0..caps.mixer.output_count.min(P::mixer_out_port_count(rate_mode)))
         .map(|ch| SrcBlk { id: SrcBlkId::Mixer, ch })
@@ -513,6 +534,7 @@ fn read_matrix_for<P: MatrixProtocol>(
         sections,
         caps,
         mixer_inputs: mixer_inputs.to_vec(),
+        meter_destinations: available.1,
         coefficients,
         state,
     })
@@ -596,6 +618,32 @@ fn peak_values(peaks: &PeakParams, destinations: &[DstBlk]) -> Vec<Option<f32>> 
     destinations
         .iter()
         .map(|destination| peak_for_destination(peaks, *destination))
+        .collect()
+}
+
+fn destination_peak_values(
+    peaks: &PeakParams,
+    destinations: &[DstBlk],
+) -> Vec<DestinationPeak> {
+    destinations
+        .iter()
+        .copied()
+        .map(|destination| {
+            // A device may report the same destination more than once.
+            // Keep the highest valid level and emit the port only once.
+            let peak_db = peaks
+                .0
+                .0
+                .iter()
+                .filter(|entry| entry.dst == destination)
+                .filter_map(|entry| peak_to_db(entry.peak))
+                .reduce(f32::max);
+
+            DestinationPeak {
+                port_id: destination_port_id(destination),
+                peak_db: round_meter_db(peak_db),
+            }
+        })
         .collect()
 }
 
