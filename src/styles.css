@@ -41,6 +41,8 @@ body {
       -moz-user-select: none;
       -ms-user-select: none;
       user-select: none;
+      scrollbar-color: #52665c #74968c;
+      scrollbar-width: thin;      
 }
 
 button,
@@ -296,7 +298,6 @@ textarea,
   padding: 3px 8px 0;
   border-bottom: 1px solid #405149;
   background: #101b19;
-  scrollbar-width: thin;
 }
 
 .mixer-bus-tab,
@@ -333,8 +334,6 @@ textarea,
   min-height: 0;
   overflow-x: auto;
   overflow-y: hidden;
-  scrollbar-color: #52665c #17221f;
-  scrollbar-width: thin;
 }
 
 .mixer-strip,
@@ -558,7 +557,6 @@ textarea,
   min-height: 0;
   overflow: auto;
   padding: 13px 16px 22px;
-  scrollbar-color: #40534a #15201e;
 }
 
 .router-group + .router-group {
