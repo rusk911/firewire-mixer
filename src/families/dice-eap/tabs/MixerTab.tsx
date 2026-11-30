@@ -344,7 +344,7 @@ function channelPeak(
 
   const override = channel.matrix_overrides[side];
   let gain = override ?? channel.fader_db + channel.compensation_db;
-  if (override === null && bus.stereo) {
+  if (override === null && channel.stereo && !!bus.channels[col + 1]) {
     const linked = channel.stereo && !!bus.channels[col + 1];
     const direction = side === 0 ? "left" : "right";
     const pan = linked ? balanceGain(channel.pan, direction) : panGain(channel.pan, direction);
