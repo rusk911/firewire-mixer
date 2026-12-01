@@ -1,9 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { QRCodeSVG } from "qrcode.react";
 import type { DeviceInfo, RouterPort, RouterState } from "../../../types";
-import { channelPeak, masterPeaks } from "../mixerMath";
+import { channelPeak, masterPeaks, mixerBusTabs } from "../mixerMath";
 import { matrixStore, useMatrixStore } from "../matrixStore";
 
 const MIN_DB = -60;
@@ -336,25 +335,7 @@ export function MixerTab({ active, device, node }: { active: boolean; device: De
   const [routeError, setRouteError] = useState("");
   const [editingBus, setEditingBus] = useState<number | null>(null);
   const [busName, setBusName] = useState("");
-  const [remoteLink, setRemoteLink] = useState<{ bus: number; url: string } | null>(null);
-  const [remoteError, setRemoteError] = useState("");
   const router = routerState?.node === node ? routerState : null;
-
-  useEffect(() => {
-    if (!active || !device.guid || !mixerLoaded) return;
-    let disposed = false;
-    async function refreshUrl() {
-      try {
-        const url = await invoke<string | null>("remote_url", { guid: device.guid, bus: selectedRow });
-        if (!disposed) { setRemoteLink(url ? { bus: selectedRow, url } : null); setRemoteError(""); }
-      } catch (reason) {
-        if (!disposed) { setRemoteLink(null); setRemoteError(`Remote link: ${String(reason)}`); }
-      }
-    }
-    void refreshUrl();
-    const timer = setInterval(() => void refreshUrl(), 3000);
-    return () => { disposed = true; clearInterval(timer); };
-  }, [active, device.guid, selectedRow, mixerLoaded]);
 
   useEffect(() => {
     if (!active) return;
@@ -373,14 +354,10 @@ export function MixerTab({ active, device, node }: { active: boolean; device: De
     </div>;
   }
   const row = selectedRow < mixer.buses.length ? selectedRow : 0;
-  const remoteUrl = remoteLink?.bus === row ? remoteLink.url : null;
   const bus = mixer.buses[row];
   const stereo = bus.stereo && !!mixer.buses[row + 1];
   const sourceNames = matrix.column_labels;
-  const tabs = mixer.buses.flatMap((candidate, index) => {
-    if (index > 0 && mixer.buses[index - 1].stereo) return [];
-    return [{ index, label: candidate.label || (candidate.stereo ? `Mix Out ${index + 1}/${index + 2}` : `Mix Out ${index + 1}`) }];
-  });
+  const tabs = mixerBusTabs(mixer.buses);
   const masterLevels = masterPeaks(bus, row, stereo, router, matrixStore.getDestinationPeak);
 
   return (
@@ -398,7 +375,7 @@ export function MixerTab({ active, device, node }: { active: boolean; device: De
             title={tab.label}>{tab.label}</button>
         ))}
       </div>
-      {(mixerError || routeError || remoteError) && <div className="mixer-error" role="alert">{mixerError || routeError || remoteError}</div>}
+      {(mixerError || routeError) && <div className="mixer-error" role="alert">{mixerError || routeError}</div>}
       <div className="mixer-body">
         <div className="mixer-channels">
           {bus.channels.map((channel, col) => {
@@ -444,7 +421,7 @@ export function MixerTab({ active, device, node }: { active: boolean; device: De
             );
           })}
         </div>
-        <aside className={`mixer-master${stereo ? " is-stereo" : ""}${remoteUrl ? " has-remote-qr" : ""}`} aria-label="Master">
+        <aside className={`mixer-master${stereo ? " is-stereo" : ""}`} aria-label="Master">
           <div className="master-heading"><span>MASTER</span><strong>{tabs.find((tab) => tab.index === row)?.label}</strong></div>
           <div className="strip-top-controls">
             <button type="button" title="Stereo bus link" aria-pressed={stereo} disabled={row + 1 >= mixer.buses.length || (!stereo && !!mixer.buses[row + 1]?.stereo)}
@@ -456,9 +433,7 @@ export function MixerTab({ active, device, node }: { active: boolean; device: De
             <PeakMeter levels={masterLevels} label="Master level" />
           </div>
           <output className="strip-value">{displayDb(bus.master_db)}</output>
-          <div className="master-footer">{remoteUrl
-            ? <span title={remoteUrl}><QRCodeSVG value={remoteUrl} size={80} aria-label={`Remote control for bus ${row + 1}`} /></span>
-            : device.nickname || device.name}</div>
+          <div className="master-footer">{device.nickname || device.name}</div>
         </aside>
       </div>
     </section>

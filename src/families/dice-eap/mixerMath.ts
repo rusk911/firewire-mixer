@@ -8,6 +8,13 @@ export interface MatrixChange {
   db: Gain;
 }
 
+export function mixerBusTabs(buses: MixerBus[]): { index: number; label: string }[] {
+  return buses.flatMap((bus, index) => {
+    if (index > 0 && buses[index - 1].stereo) return [];
+    return [{ index, label: bus.label || (bus.stereo ? `Mix Out ${index + 1}/${index + 2}` : `Mix Out ${index + 1}`) }];
+  });
+}
+
 export function panGain(pan: number, side: "left" | "right"): Gain {
   const position = Math.max(-1, Math.min(1, pan));
   const amplitude = side === "left" ? (1 - position) / 2 : (1 + position) / 2;

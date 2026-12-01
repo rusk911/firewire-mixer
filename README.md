@@ -55,8 +55,8 @@ FireMix to retry the restore; PipeWire is not stopped automatically.
 ## Remote mixer buses
 
 Enable **Settings → System → Enable websockets server** to share the mixer buses
-of an open DICE EAP device window. Scan the QR code below the master fader on a
-Mixer bus with a phone or tablet on the same network. The browser opens that bus;
+of an open DICE EAP device window. On the device's **Settings** tab, choose a
+bus and scan its QR code with a phone or tablet on the same network. The browser opens that bus;
 its tabs can switch to the other buses. Closing the device window disconnects
 remote clients. Controls cover levels, balance, mute, solo and PFM; routing,
 stereo links and label editing remain in the desktop application. Changes are

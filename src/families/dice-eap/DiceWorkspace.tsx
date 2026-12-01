@@ -275,7 +275,7 @@ export function DiceWorkspace({
         )}
         {activeTab === "Settings" && (
           <div className="workspace-pane">
-            <SettingsTab device={device} node={node} />
+            <SettingsTab device={device} node={node} remoteEnabled={remoteEnabled} />
           </div>
         )}
       </main>
