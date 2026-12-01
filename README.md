@@ -64,6 +64,12 @@ reconnection. Per fader Dim reduces the relative value by 20% and is unavailable
 while an output is disabled or hardware control is active. Use the mouse wheel
 to adjust a fader, double-click for maximum, or Alt+click for minimum.
 
+Monitor meters estimate post-fader peaks using the relative output value as a
+linear amplitude coefficient. This is not a calibrated dB reading: the device
+does not document the relationship between its output values and attenuation.
+The meters account for per-fader Dim and Mute and hardware Mute assignments;
+the device's fixed Group Dim attenuation is unknown and is not included.
+
 GD assigns an output to both the device's Group Dim and hardware Mute group.
 Group Dim attenuation is fixed by the device; the available protocol does not
 provide a depth control. Hardware control is available only on PRO 40, follows

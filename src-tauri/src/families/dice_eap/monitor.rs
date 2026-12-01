@@ -24,6 +24,7 @@ pub struct MonitorChannel {
     pub muted: bool,
     pub dim: bool,
     pub group_dim: bool,
+    pub group_mute: bool,
     pub meter_port: String,
 }
 
@@ -326,6 +327,7 @@ fn access_for<P: MonitorProtocol>(
         muted: current.vol_mutes[i],
         dim: session.enabled[i] && !session.hardware_control && session.dims[i],
         group_dim: current.dim_hwctls[i],
+        group_mute: current.mute_hwctls[i],
         meter_port: meter_port::<P>(i),
     }).collect();
     let state = MonitorState {
