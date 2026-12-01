@@ -9,16 +9,27 @@ use tauri::State;
 
 const SETTINGS_FILE: &str = "app-settings.json";
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FontSize {
+    #[default]
+    Small,
+    Medium,
+    Large,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 struct AppSettings {
     compatibility_mode: bool,
+    font_size: FontSize,
 }
 
 #[derive(Serialize)]
 pub struct SettingsState {
     compatibility_mode: bool,
     restart_required: bool,
+    font_size: FontSize,
 }
 
 pub struct SettingsRuntime {
@@ -38,6 +49,7 @@ impl SettingsRuntime {
         SettingsState {
             compatibility_mode: settings.compatibility_mode,
             restart_required: settings.compatibility_mode != self.startup_compatibility_mode,
+            font_size: settings.font_size,
         }
     }
 }
@@ -101,6 +113,19 @@ pub fn set_compatibility_mode(
     Ok(runtime.state(settings))
 }
 
+#[tauri::command]
+pub fn set_font_size(
+    runtime: State<'_, SettingsRuntime>,
+    size: FontSize,
+) -> Result<SettingsState, String> {
+    let _guard = runtime.lock.lock().map_err(|error| format!("Application settings lock failed: {error}"))?;
+    let directory = settings_directory()?;
+    let mut settings = load(&directory)?;
+    settings.font_size = size;
+    save(&directory, &settings)?;
+    Ok(runtime.state(settings))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -110,13 +135,19 @@ mod tests {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos();
         let directory = std::env::temp_dir().join(format!("firemix-settings-{}-{nonce}", std::process::id()));
         assert_eq!(load(&directory).expect("missing settings"), AppSettings::default());
-        let enabled = AppSettings { compatibility_mode: true };
+        let enabled = AppSettings { compatibility_mode: true, font_size: FontSize::Large };
         save(&directory, &enabled).expect("save settings");
         assert_eq!(load(&directory).expect("load settings"), enabled);
         save(&directory, &AppSettings::default()).expect("disable settings");
         assert_eq!(load(&directory).expect("load disabled"), AppSettings::default());
         fs::remove_file(directory.join(SETTINGS_FILE)).expect("remove settings");
         fs::remove_dir(&directory).expect("remove test directory");
+    }
+
+    #[test]
+    fn older_settings_default_font_size_to_small() {
+        let settings: AppSettings = serde_json::from_str(r#"{"compatibility_mode":true}"#).expect("load older settings");
+        assert_eq!(settings.font_size, FontSize::Small);
     }
 
     #[test]
@@ -134,7 +165,7 @@ mod tests {
     fn restart_is_needed_only_when_setting_differs_from_startup() {
         let runtime = SettingsRuntime::new(false);
         assert!(!runtime.state(AppSettings::default()).restart_required);
-        assert!(runtime.state(AppSettings { compatibility_mode: true }).restart_required);
-        assert!(!SettingsRuntime::new(true).state(AppSettings { compatibility_mode: true }).restart_required);
+        assert!(runtime.state(AppSettings { compatibility_mode: true, ..AppSettings::default() }).restart_required);
+        assert!(!SettingsRuntime::new(true).state(AppSettings { compatibility_mode: true, ..AppSettings::default() }).restart_required);
     }
 }
