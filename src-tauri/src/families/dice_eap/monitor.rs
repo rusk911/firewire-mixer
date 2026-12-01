@@ -301,7 +301,7 @@ fn access_for<P: MonitorProtocol>(
     if session.hardware_control {
         for (i, &controlled) in current.vol_hwctls.iter().enumerate() {
             if controlled {
-                session.levels[i] = current.hw_knob_value.clamp(0, 127) as u8;
+                session.levels[i] = hardware_control_level(current.hw_knob_value);
             }
         }
     } else {
@@ -351,6 +351,10 @@ fn meter_port<P: MonitorProtocol>(index: usize) -> String {
 
 fn output_level(level: u8, enabled: bool, dim: bool) -> i8 {
     if !enabled { 127 } else if dim { ((u16::from(level) * 4 + 2) / 5) as i8 } else { level as i8 }
+}
+
+fn hardware_control_level(knob_value: i8) -> u8 {
+    127 - knob_value.clamp(0, 127) as u8
 }
 
 fn apply_command<P: MonitorProtocol>(session: &mut Session, state: &mut OutGroupState, command: MonitorCommand) -> Result<(), String> {
@@ -566,6 +570,13 @@ mod tests {
         assert!(apply_command::<SPro40Protocol>(&mut session, &mut state, MonitorCommand::Dim { channels: vec![0], dim: true }).is_err());
         assert!(apply_command::<SPro40Protocol>(&mut session, &mut state, MonitorCommand::Level { channels: vec![0], levels: vec![30], balance: None }).is_err());
         assert!(apply_command::<SPro14Protocol>(&mut setup::<SPro14Protocol>().0, &mut SPro14Protocol::create_out_group_state(), MonitorCommand::HardwareControl { enabled: true }).is_err());
+    }
+
+    #[test]
+    fn hardware_control_encoder_value_is_inverted_for_fader() {
+        assert_eq!(hardware_control_level(0), 127);
+        assert_eq!(hardware_control_level(127), 0);
+        assert_eq!(hardware_control_level(64), 63);
     }
 
     #[test]
