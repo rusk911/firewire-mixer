@@ -4,13 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { DiceHeader } from "./DiceHeader";
 import { MixerTab } from "./tabs/MixerTab";
 import { MatrixTab } from "./tabs/MatrixTab";
+import { MonitorTab } from "./tabs/MonitorTab";
 import { RouterTab } from "./tabs/RouterTab";
 import { SettingsTab } from "./tabs/SettingsTab";
 import type { MatrixState, MeterUpdate, WorkspaceProps } from "../../types";
 import { matrixStore } from "./matrixStore";
 
-const tabs = ["Mixer", "Matrix", "Router", "Settings"] as const;
-type Tab = (typeof tabs)[number];
+type Tab = "Mixer" | "Monitor" | "Matrix" | "Router" | "Settings";
 
 export function DiceWorkspace({
   device,
@@ -25,7 +25,8 @@ export function DiceWorkspace({
   const [meterError, setMeterError] = useState("");
   const [meterListenerNode, setMeterListenerNode] = useState<string | null>(null);
   const meterCommands = useRef<Promise<void>>(Promise.resolve());
-  const metersActive = activeTab === "Mixer" || activeTab === "Matrix" || activeTab === "Router";
+  const metersActive = activeTab === "Mixer" || activeTab === "Monitor" || activeTab === "Matrix" || activeTab === "Router";
+  const tabs: Tab[] = device.monitor_available ? ["Mixer", "Monitor", "Matrix", "Router", "Settings"] : ["Mixer", "Matrix", "Router", "Settings"];
 
   useEffect(() => {
     let disposed = false;
@@ -124,6 +125,11 @@ export function DiceWorkspace({
         {activeTab === "Mixer" && (
           <div className="workspace-pane">
             <MixerTab active device={device} node={node} />
+          </div>
+        )}
+        {device.monitor_available && (
+          <div className="workspace-pane" hidden={activeTab !== "Monitor"}>
+            <MonitorTab key={node} active={activeTab === "Monitor"} node={node} />
           </div>
         )}
         {activeTab === "Matrix" && (

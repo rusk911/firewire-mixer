@@ -26,6 +26,7 @@ pub struct DeviceInfo {
     pub name: String,
     pub protocol: Option<String>,
     pub supported: bool,
+    pub monitor_available: bool,
     pub is_host_controller: bool,
     pub scan_error: Option<String>,
 }
@@ -57,6 +58,12 @@ const HARDWARE_PROFILES: &[HardwareProfile] = &[
         vendor_id: 0x000d6c,
         model_id: 0x000010,
         name: "M-Audio ProFire 2626",
+        protocol: "DICE",
+    },
+    HardwareProfile {
+        vendor_id: 0x00130e,
+        model_id: 0x000009,
+        name: "Focusrite Saffire PRO 14",
         protocol: "DICE",
     },
     HardwareProfile {
@@ -143,6 +150,7 @@ fn inspect_device(path: &Path) -> DeviceInfo {
         name: "Unknown FireWire device".to_owned(),
         protocol: None,
         supported: false,
+        monitor_available: false,
         is_host_controller: false,
         scan_error: None,
     };
@@ -208,6 +216,8 @@ fn inspect_device(path: &Path) -> DeviceInfo {
     device.model_name = info.model_name;
     device.nickname = nickname;
     device.supported = profile.is_some();
+    device.monitor_available = info.vendor_id == 0x00130e
+        && matches!(info.model_id, 0x000009 | 0x000012 | 0x000005 | 0x000007 | 0x0000de);
     if let Some(profile) = profile {
         device.name = profile.name.to_owned();
         device.protocol = Some(profile.protocol.to_owned());
@@ -218,7 +228,7 @@ fn inspect_device(path: &Path) -> DeviceInfo {
     device
 }
 
-fn parse_guid(rom: &[u8]) -> Option<String> {
+pub(crate) fn parse_guid(rom: &[u8]) -> Option<String> {
     if *rom.first()? < 4 {
         return None;
     }
@@ -287,7 +297,7 @@ fn with_glib_dispatcher<T>(node: &FwNode, operation: impl FnOnce() -> T) -> Opti
         .ok()?;
 
     let result = operation();
-    main_loop.quit();
+    super::dice::stop_dispatcher(&context, &main_loop);
     let _ = dispatcher.join();
     Some(result)
 }
