@@ -361,10 +361,20 @@ fn open_mixer_window<R: Runtime>(app: &AppHandle<R>, node_path: &str) {
 
     let url = format!("index.html?node={node_path}");
     let nickname = device.nickname.as_deref().unwrap_or(&device.name);
+    let (initial_width, initial_height) = match app.primary_monitor() {
+        Ok(Some(monitor)) => (
+            1100.0_f64.min(f64::from(monitor.work_area().size.width) / monitor.scale_factor()),
+            700.0_f64.min(f64::from(monitor.work_area().size.height) / monitor.scale_factor()),
+        ),
+        Ok(None) => (1100.0, 700.0),
+        Err(error) => {
+            eprintln!("Could not determine primary monitor size: {error}");
+            (1100.0, 700.0)
+        }
+    };
     match WebviewWindowBuilder::new(app, &label, WebviewUrl::App(url.into()))
         .title(format!("FireMix - {nickname}"))
-        .inner_size(1100.0, 700.0)
-        .min_inner_size(720.0, 520.0)
+        .inner_size(initial_width, initial_height)
         .build()
     {
         Ok(window) => {
