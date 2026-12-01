@@ -234,7 +234,7 @@ function RotaryCellKnobView({ row, col, db, inputPeakDb, onChange, onCommit }: R
   function meterColorAt(position: number): string {
     const stops = [0, 0.72, 0.9, 1];
     const normalized = Math.max(0, Math.min(1, position));
-    const index = Math.min(2, stops.findIndex((stop, i) => i < stops.length - 1 && normalized <= stops[i + 1]));
+    const index = Math.min(2, stops.findIndex((_, i) => i < stops.length - 1 && normalized <= stops[i + 1]));
     const fraction = (normalized - stops[index]) / (stops[index + 1] - stops[index]);
     const from = meterColors[index].match(/[a-f0-9]{2}/gi)!.map((part) => parseInt(part, 16));
     const to = meterColors[index + 1].match(/[a-f0-9]{2}/gi)!.map((part) => parseInt(part, 16));

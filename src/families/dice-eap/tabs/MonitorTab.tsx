@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { matrixStore, useMatrixStore } from "../matrixStore";
 import { MonitorQueue } from "../monitorQueue";
+import { monitorMeterDb, monitorMeterPercent } from "../monitorMeter";
 
 interface Channel {
   level: number;
@@ -9,6 +10,7 @@ interface Channel {
   muted: boolean;
   dim: boolean;
   group_dim: boolean;
+  group_mute: boolean;
   meter_port: string;
 }
 
@@ -83,14 +85,16 @@ function Fader({ value, disabled, label, onChange }: {
   </div>;
 }
 
-function Meter({ ports }: { ports: string[] }) {
+function Meter({ channels, levels, hardwareMute }: { channels: Channel[]; levels: number[]; hardwareMute: boolean }) {
   useSyncExternalStore(matrixStore.subscribeMeters, matrixStore.getMeterRevision, matrixStore.getMeterRevision);
-  return <div className="strip-meters" aria-label="Output peaks">{ports.map((port) => {
-    const db = matrixStore.getDestinationPeak(port);
-    const level = db === null ? 0 : Math.max(0, Math.min(100, (db + 60) / 60 * 100));
-    return <div className="strip-meter" key={port}><div className="strip-meter-fill"
-      style={{ "--level": `${level}%` } as CSSProperties} /></div>;
-  })}</div>;
+  return <div className="strip-meters" aria-label="Estimated post-fader output peaks"
+    title="Estimated post-fader level; hardware Group Dim attenuation is not included">
+    {channels.map((channel, index) => {
+      const peak = matrixStore.getDestinationPeak(channel.meter_port);
+      const db = monitorMeterDb(peak, { ...channel, level: levels[index] }, hardwareMute);
+      return <div className="strip-meter" key={channel.meter_port}><div className="strip-meter-fill"
+        style={{ "--level": `${monitorMeterPercent(db)}%` } as CSSProperties} /></div>;
+    })}</div>;
 }
 
 export function MonitorTab({ node, active }: { node: string; active: boolean }) {
@@ -211,7 +215,7 @@ export function MonitorTab({ node, active }: { node: string; active: boolean }) 
           changeLevel(max, balance);
         }} onDoubleClick={() => changeLevel(max, 0)} /></div> : <div className="strip-pan-spacer" />}
       <div className="strip-fader-area"><Fader label={`Level ${label}`} value={max} disabled={!enabled || state!.hardware_control}
-        onChange={(value) => changeLevel(value, pan)} /><Meter ports={channels.map((channel) => channel.meter_port)} /></div>
+        onChange={(value) => changeLevel(value, pan)} /><Meter channels={channels} levels={values} hardwareMute={state!.hardware_mute} /></div>
       <output className="strip-value">{Math.round(max / 127 * 100)}%</output>
       <div className="strip-actions">
         <button type="button" aria-label={`Mute ${label}`} aria-pressed={muted} disabled={!enabled} onClick={() => send({ type: "mute", channels: indices, muted: !muted })}>Mute</button>
