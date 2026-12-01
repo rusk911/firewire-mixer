@@ -246,6 +246,13 @@ fn populate_tray_menu<R: Runtime, M: Manager<R>>(
     )?)?;
     menu.append(&MenuItem::with_id(
         manager,
+        "settings",
+        "Settings",
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        manager,
         "quit",
         "Quit",
         true,
@@ -261,6 +268,8 @@ fn handle_tray_menu<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
         tauri::async_runtime::spawn(async move {
             refresh_devices(&app).await;
         });
+    } else if id == "settings" {
+        open_settings_window(app);
     } else if id == "quit" {
         if let Some(state) = app.try_state::<AppState<R>>() {
             if state.quit_requested.swap(true, Ordering::AcqRel) {
@@ -298,6 +307,26 @@ fn handle_tray_menu<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
         });
     } else if let Some(node_path) = id.strip_prefix("open_device:") {
         open_mixer_window(app, node_path);
+    }
+}
+
+fn open_settings_window<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(window) = app.get_webview_window("settings") {
+        if let Err(error) = window.show() {
+            eprintln!("Failed to show settings window: {error}");
+        }
+        if let Err(error) = window.set_focus() {
+            eprintln!("Failed to focus settings window: {error}");
+        }
+        return;
+    }
+    if let Err(error) = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("index.html?window=settings".into()))
+        .title("FireMix - Settings")
+        .inner_size(640.0, 420.0)
+        .min_inner_size(420.0, 300.0)
+        .build()
+    {
+        eprintln!("Failed to open settings window: {error}");
     }
 }
 

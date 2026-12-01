@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissions for FireMix mixer windows.",
-  "windows": ["mixer_*"],
+  "description": "Permissions for FireMix mixer and settings windows.",
+  "windows": ["mixer_*", "settings"],
   "permissions": [
     "core:default",
     "core:event:allow-listen",
