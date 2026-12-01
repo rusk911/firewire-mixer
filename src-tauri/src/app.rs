@@ -8,6 +8,7 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime, WebviewUrl, WindowEv
 
 use crate::families::dice_eap::matrix::{MatrixStore, MeterUpdate};
 use crate::families::dice_eap::mixer::{self, MixerSessions, RestoreStatus};
+use crate::families::dice_eap::monitor::MonitorSessions;
 use crate::families::DeviceFamily;
 use crate::transport::discovery::{self, DeviceInfo};
 
@@ -62,6 +63,7 @@ pub fn run<R: Runtime>(builder: tauri::Builder<R>) {
             app.manage(matrix_store);
             app.manage(Arc::new(RestoreStatus::default()));
             app.manage(Arc::new(MixerSessions::default()));
+            app.manage(Arc::new(MonitorSessions::default()));
             app.manage(Arc::new(tokio::sync::Mutex::new(())));
             let app_handle = app.handle().clone();
             let scanner = tauri::async_runtime::spawn(async move {
@@ -122,11 +124,19 @@ async fn refresh_devices<R: Runtime>(app: &AppHandle<R>) {
         }
         let node = device.node_path.clone();
         app.state::<Arc<MixerSessions>>().forget(&node);
+        app.state::<Arc<MonitorSessions>>().forget(&node);
         let matrix_store = app.state::<Arc<MatrixStore>>().inner().clone();
+        let monitor_sessions = app.state::<Arc<MonitorSessions>>().inner().clone();
         let restore_node = node.clone();
         let result = tauri::async_runtime::spawn_blocking(move || {
             matrix_store.invalidate(&restore_node);
-            mixer::restore_configuration(&restore_node, &matrix_store)
+            let mixer = mixer::restore_configuration(&restore_node, &matrix_store)?;
+            if let Some(snapshot) = mixer::read_configuration(&restore_node)?
+                && let Some(monitor) = snapshot.monitor {
+                monitor_sessions.restore(&restore_node, &monitor)
+                    .map_err(|error| format!("Could not restore Monitor: {error}"))?;
+            }
+            Ok::<_, String>(mixer)
         }).await;
         let error = match result {
             Ok(Ok(_)) => None,
@@ -267,8 +277,21 @@ fn handle_tray_menu<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
         tauri::async_runtime::spawn(async move {
             let matrix_store = app.state::<Arc<MatrixStore>>().inner().clone();
             let sessions = app.state::<Arc<MixerSessions>>().inner().clone();
+            let monitor = app.state::<Arc<MonitorSessions>>().inner().clone();
             let status = app.state::<Arc<RestoreStatus>>().inner().clone();
-            if let Err(error) = tauri::async_runtime::spawn_blocking(move || sessions.flush_all(&matrix_store, &status)).await {
+            let devices = app.state::<AppState<R>>().devices.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+            if let Err(error) = tauri::async_runtime::spawn_blocking(move || {
+                sessions.flush_all(&matrix_store, &status);
+                for device in devices {
+                    match monitor.contains(&device.node_path) {
+                        Ok(true) => if let Err(error) = sessions.save_monitor(&device.node_path, &matrix_store, &status, &monitor) {
+                            eprintln!("Could not save Monitor for {} on exit: {error}", device.node_path);
+                        },
+                        Ok(false) => {}
+                        Err(error) => eprintln!("Could not check Monitor state: {error}"),
+                    }
+                }
+            }).await {
                 eprintln!("Mixer save task failed during exit: {error}");
             }
             app.exit(0);
@@ -318,6 +341,7 @@ fn open_mixer_window<R: Runtime>(app: &AppHandle<R>, node_path: &str) {
         Ok(window) => {
             let matrix_store = app.state::<Arc<MatrixStore>>().inner().clone();
             let sessions = app.state::<Arc<MixerSessions>>().inner().clone();
+            let monitor = app.state::<Arc<MonitorSessions>>().inner().clone();
             let status = app.state::<Arc<RestoreStatus>>().inner().clone();
             let node_path = node_path.to_owned();
             window.on_window_event(move |event| {
@@ -326,10 +350,18 @@ fn open_mixer_window<R: Runtime>(app: &AppHandle<R>, node_path: &str) {
                     let store = matrix_store.clone();
                     let sessions = sessions.clone();
                     let status = status.clone();
+                    let monitor = monitor.clone();
                     let node = node_path.clone();
                     tauri::async_runtime::spawn_blocking(move || {
                         if let Err(error) = sessions.flush(&node, &store, &status) {
                             eprintln!("Could not save mixer for {node} on window close: {error}");
+                        }
+                        match monitor.contains(&node) {
+                            Ok(true) => if let Err(error) = sessions.save_monitor(&node, &store, &status, &monitor) {
+                                eprintln!("Could not save Monitor for {node} on window close: {error}");
+                            },
+                            Ok(false) => {}
+                            Err(error) => eprintln!("Could not check Monitor state: {error}"),
                         }
                     });
                 }

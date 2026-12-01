@@ -1,5 +1,6 @@
 pub mod matrix;
 pub mod mixer;
+pub mod monitor;
 pub mod router;
 pub mod vendors;
 

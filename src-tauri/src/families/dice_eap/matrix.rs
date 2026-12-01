@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+use firewire_dice_protocols::focusrite::spro14::SPro14Protocol;
 use firewire_dice_protocols::focusrite::spro26::SPro26Protocol;
 use firewire_dice_protocols::focusrite::spro40::SPro40Protocol;
 use firewire_dice_protocols::maudio::Pfire2626Protocol;
@@ -88,6 +89,7 @@ struct CachedMatrix {
 
 #[derive(Clone, Copy)]
 pub(super) enum ProtocolKind {
+    SaffirePro14,
     SaffirePro26,
     SaffirePro40,
     ProFire2626,
@@ -127,6 +129,7 @@ impl ProtocolKind {
         }
 
         match (device.vendor_id, device.model_id) {
+            (Some(0x00130e), Some(0x000009)) => Ok(Self::SaffirePro14),
             (Some(0x00130e), Some(0x000012)) => Ok(Self::SaffirePro26),
             (Some(0x00130e), Some(0x000005 | 0x000007 | 0x0000de)) => {
                 Ok(Self::SaffirePro40)
@@ -403,6 +406,9 @@ fn read_matrix(
     global: &GlobalParameters,
 ) -> Result<CachedMatrix, String> {
     match protocol {
+        ProtocolKind::SaffirePro14 => {
+            read_matrix_for::<SPro14Protocol>(protocol, device, node_path, transport, global)
+        }
         ProtocolKind::SaffirePro26 => {
             read_matrix_for::<SPro26Protocol>(protocol, device, node_path, transport, global)
         }
@@ -549,6 +555,7 @@ fn write_coefficients(
     previous: &mut MixerCoefficientParams,
 ) -> Result<(), String> {
     match protocol {
+        ProtocolKind::SaffirePro14 => write_coefficients_for::<SPro14Protocol>(transport, sections, caps, next, previous),
         ProtocolKind::SaffirePro26 => write_coefficients_for::<SPro26Protocol>(transport, sections, caps, next, previous),
         ProtocolKind::SaffirePro40 => write_coefficients_for::<SPro40Protocol>(transport, sections, caps, next, previous),
         ProtocolKind::ProFire2626 => write_coefficients_for::<Pfire2626Protocol>(transport, sections, caps, next, previous),
@@ -582,6 +589,7 @@ fn read_peak_entries(
     caps: &ExtensionCaps,
 ) -> Result<PeakParams, String> {
     match protocol {
+        ProtocolKind::SaffirePro14 => read_peak_entries_for::<SPro14Protocol>(transport, sections, caps),
         ProtocolKind::SaffirePro26 => read_peak_entries_for::<SPro26Protocol>(transport, sections, caps),
         ProtocolKind::SaffirePro40 => read_peak_entries_for::<SPro40Protocol>(transport, sections, caps),
         ProtocolKind::ProFire2626 => read_peak_entries_for::<Pfire2626Protocol>(transport, sections, caps),

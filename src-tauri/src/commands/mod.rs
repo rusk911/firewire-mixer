@@ -1,6 +1,7 @@
 use crate::families::dice_eap::{self, DiceGlobalState};
 use crate::families::dice_eap::matrix::{MatrixCellUpdate, MatrixState, MatrixStore};
 use crate::families::dice_eap::mixer::{self, MixerSessions, MixerState, RestoreStatus};
+use crate::families::dice_eap::monitor::{MonitorCommand, MonitorSessions, MonitorState};
 use crate::families::dice_eap::router::{self, RouterState};
 use crate::transport::discovery::{self, DeviceInfo};
 use std::sync::Arc;
@@ -15,6 +16,30 @@ pub struct SavedMixerState {
 #[tauri::command]
 pub fn list_devices() -> Result<Vec<DeviceInfo>, String> {
     discovery::list_devices()
+}
+
+#[tauri::command]
+pub async fn get_monitor_state(sessions: State<'_, Arc<MonitorSessions>>, node: String) -> Result<MonitorState, String> {
+    let sessions = sessions.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || sessions.access(&node, None))
+        .await.map_err(|error| format!("Monitor read task failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn set_monitor_control(sessions: State<'_, Arc<MonitorSessions>>, node: String, command: MonitorCommand) -> Result<MonitorState, String> {
+    let sessions = sessions.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || sessions.access(&node, Some(command)))
+        .await.map_err(|error| format!("Monitor update task failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn save_monitor_configuration(
+    sessions: State<'_, Arc<MonitorSessions>>, mixer: State<'_, Arc<MixerSessions>>,
+    store: State<'_, Arc<MatrixStore>>, status: State<'_, Arc<RestoreStatus>>, node: String,
+) -> Result<(), String> {
+    let (sessions, mixer, store, status) = (sessions.inner().clone(), mixer.inner().clone(), store.inner().clone(), status.inner().clone());
+    tauri::async_runtime::spawn_blocking(move || mixer.save_monitor(&node, &store, &status, &sessions))
+        .await.map_err(|error| format!("Monitor save task failed: {error}"))?
 }
 
 #[tauri::command]

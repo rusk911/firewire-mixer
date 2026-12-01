@@ -1,3 +1,4 @@
+use firewire_dice_protocols::focusrite::spro14::SPro14Protocol;
 use firewire_dice_protocols::focusrite::spro26::SPro26Protocol;
 use firewire_dice_protocols::focusrite::spro40::SPro40Protocol;
 use firewire_dice_protocols::focusrite::{OpticalOutIfaceMode, SaffireproIoParams};
@@ -97,6 +98,7 @@ pub fn get_router_routes(node_path: &str) -> Result<RouterRoutesSnapshot, String
 	let protocol = device_protocol(&device)?;
 	let transport = DiceTransport::open(node_path)?;
 	match protocol {
+		crate::families::dice_eap::matrix::ProtocolKind::SaffirePro14 => read_router_routes_for::<SPro14Protocol>(&device, &transport),
 		crate::families::dice_eap::matrix::ProtocolKind::SaffirePro26 => read_router_routes_for::<SPro26Protocol>(&device, &transport),
 		crate::families::dice_eap::matrix::ProtocolKind::SaffirePro40 => read_router_routes_for::<SPro40Protocol>(&device, &transport),
 		crate::families::dice_eap::matrix::ProtocolKind::ProFire2626 => read_router_routes_for::<Pfire2626Protocol>(&device, &transport),
@@ -142,6 +144,7 @@ pub fn validate_restorable_routes(node_path: &str, routes: &[SavedRoute], sample
 	let snapshot = read_router_snapshot_with_transport(node_path, &device, protocol, &transport)?;
 	let rate_mode = sample_rate.map(RateMode::from_sampling_transfer_frequency).unwrap_or(snapshot.rate_mode);
 	match protocol {
+		crate::families::dice_eap::matrix::ProtocolKind::SaffirePro14 => validate_routes_for::<SPro14Protocol>(&transport, &snapshot, routes, rate_mode),
 		crate::families::dice_eap::matrix::ProtocolKind::SaffirePro26 => validate_routes_for::<SPro26Protocol>(&transport, &snapshot, routes, rate_mode),
 		crate::families::dice_eap::matrix::ProtocolKind::SaffirePro40 => validate_routes_for::<SPro40Protocol>(&transport, &snapshot, routes, rate_mode),
 		crate::families::dice_eap::matrix::ProtocolKind::ProFire2626 => validate_routes_for::<Pfire2626Protocol>(&transport, &snapshot, routes, rate_mode),
@@ -188,6 +191,7 @@ pub fn restore_routes(node_path: &str, routes: &[SavedRoute], sample_rate: Optio
 	}
 	let params = RouterParams(routes.iter().map(load_route).collect());
 	match protocol {
+		crate::families::dice_eap::matrix::ProtocolKind::SaffirePro14 => restore_router_for::<SPro14Protocol>(&transport, &snapshot, &params),
 		crate::families::dice_eap::matrix::ProtocolKind::SaffirePro26 => restore_router_for::<SPro26Protocol>(&transport, &snapshot, &params),
 		crate::families::dice_eap::matrix::ProtocolKind::SaffirePro40 => restore_router_for::<SPro40Protocol>(&transport, &snapshot, &params),
 		crate::families::dice_eap::matrix::ProtocolKind::ProFire2626 => restore_router_for::<Pfire2626Protocol>(&transport, &snapshot, &params),
@@ -332,6 +336,9 @@ fn read_router_snapshot_with_transport(
 	transport: &DiceTransport,
 ) -> Result<RouterSnapshot, String> {
 	match protocol {
+		crate::families::dice_eap::matrix::ProtocolKind::SaffirePro14 => {
+			read_router_snapshot_for::<SPro14Protocol>(node_path, device, transport)
+		}
 		crate::families::dice_eap::matrix::ProtocolKind::SaffirePro26 => {
 			read_router_snapshot_for::<SPro26Protocol>(node_path, device, transport)
 		}
@@ -518,6 +525,9 @@ fn update_router(
 	current: &RouterParams,
 ) -> Result<(), String> {
 	match protocol {
+		crate::families::dice_eap::matrix::ProtocolKind::SaffirePro14 => {
+			update_router_for::<SPro14Protocol>(transport, sections, caps, rate_mode, available, current)
+		}
 		crate::families::dice_eap::matrix::ProtocolKind::SaffirePro26 => {
 			update_router_for::<SPro26Protocol>(transport, sections, caps, rate_mode, available, current)
 		}

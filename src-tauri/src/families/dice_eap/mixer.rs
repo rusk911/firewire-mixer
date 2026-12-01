@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use super::{matrix::{MatrixCellUpdate, MatrixStore}, router, DiceGlobalState};
+use super::{matrix::{MatrixCellUpdate, MatrixStore}, monitor::{MonitorSessions, SavedMonitor}, router, DiceGlobalState};
 use crate::families::DeviceFamily;
 use crate::transport::discovery::{self, DeviceInfo};
 
@@ -53,6 +53,22 @@ pub struct MixerSessions {
 }
 
 impl MixerSessions {
+	pub fn save_monitor(&self, node: &str, store: &MatrixStore, status: &RestoreStatus, monitor: &MonitorSessions) -> Result<(), String> {
+		status.check(node)?;
+		let _guard = self.save_lock.lock().map_err(|_| "Mixer save lock poisoned".to_owned())?;
+		let saved_monitor = monitor.saved(node)?;
+		let mut snapshot = match read_configuration(node)? {
+			Some(snapshot) => snapshot,
+			None => {
+				let mixer = self.current(node).and_then(|(_, mixer)| mixer)
+					.ok_or_else(|| "Mixer configuration is not ready; cannot save Monitor".to_owned())?;
+				capture_configuration(node, store, mixer)?
+			}
+		};
+		snapshot.monitor = Some(saved_monitor);
+		save_snapshot(&config_directory()?, &snapshot)
+	}
+
 	pub fn stage(&self, node: &str, revision: u64, mixer: MixerState, updates: Vec<MatrixCellUpdate>) -> Result<(), String> {
 		let mut entries = self.entries.lock().map_err(|_| "Mixer session lock poisoned".to_owned())?;
 		if entries.get(node).is_some_and(|entry| entry.revision > revision) {
@@ -194,6 +210,8 @@ pub struct DeviceSnapshot {
 	pub matrix: Vec<Vec<u16>>,
 	pub routes: Vec<SavedRoute>,
 	pub mixer: MixerState,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub monitor: Option<SavedMonitor>,
 }
 
 impl DeviceSnapshot {
@@ -202,6 +220,9 @@ impl DeviceSnapshot {
 		if self.version != SNAPSHOT_VERSION || self.guid != guid
 			|| self.vendor_id != vendor_id || self.model_id != model_id {
 			return Err("Configuration does not match the connected device or supported version".to_owned());
+		}
+		if let Some(monitor) = &self.monitor {
+			monitor.validate(vendor_id, model_id)?;
 		}
 		if self.matrix.is_empty() || self.matrix[0].is_empty()
 			|| self.matrix.iter().any(|row| row.len() != self.matrix[0].len())
@@ -309,13 +330,19 @@ pub fn capture_configuration(node: &str, store: &MatrixStore, mixer: MixerState)
 		matrix: store.raw_coefficients(node)?,
 		routes: router::raw_routes(node)?,
 		mixer,
+		monitor: None,
 	};
 	snapshot.validate(&snapshot.guid, vendor_id, model_id)?;
 	Ok(snapshot)
 }
 
 pub fn save_configuration(node: &str, store: &MatrixStore, mixer: MixerState) -> Result<(), String> {
-	let snapshot = capture_configuration(node, store, mixer)?;
+	let mut snapshot = capture_configuration(node, store, mixer)?;
+	let old = load_snapshot(&config_directory()?, &snapshot.guid)?;
+	if let Some(old) = old {
+		old.validate(&snapshot.guid, snapshot.vendor_id, snapshot.model_id)?;
+		snapshot.monitor = old.monitor;
+	}
 	save_snapshot(&config_directory()?, &snapshot)
 }
 
@@ -421,6 +448,7 @@ mod tests {
 					muted: false, solo: false, pfm: false, compensation_db: 0.0, matrix_overrides: [None, None],
 				}; 2],
 			}] },
+			monitor: None,
 		}
 	}
 
@@ -499,6 +527,30 @@ mod tests {
 		save_snapshot(&directory, &saved).expect("save snapshot");
 		assert_eq!(load_snapshot(&directory, &saved.guid).expect("load snapshot"), Some(saved));
 		fs::remove_dir_all(directory).expect("remove test directory");
+	}
+
+	#[test]
+	fn legacy_snapshot_and_monitor_round_trip() {
+		use super::super::monitor::SavedMonitorChannel;
+		let legacy = snapshot();
+		let json = serde_json::to_string(&legacy).unwrap();
+		assert!(!json.contains("\"monitor\""));
+		assert_eq!(serde_json::from_str::<DeviceSnapshot>(&json).unwrap(), legacy);
+		let mut saved = legacy;
+		saved.monitor = Some(SavedMonitor {
+			channels: vec![SavedMonitorChannel { level: 78, enabled: false, muted: true, dim: true, group_dim: true, group_mute: true }; 10],
+			stereo: vec![true, false, false, false, false],
+			balance: vec![-0.3, 0.0, 0.0, 0.0, 0.0],
+			group_dim: true, hardware_mute: false, hardware_control: true,
+		});
+		saved.validate(&saved.guid, saved.vendor_id, saved.model_id).unwrap();
+		let json = serde_json::to_string(&saved).unwrap();
+		assert_eq!(serde_json::from_str::<DeviceSnapshot>(&json).unwrap(), saved);
+		let directory = std::env::temp_dir().join(format!("firemix-monitor-test-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+		save_snapshot(&directory, &saved).unwrap();
+		assert_eq!(load_snapshot(&directory, &saved.guid).unwrap(), Some(saved.clone()));
+		fs::remove_file(snapshot_path(&directory, &saved.guid).unwrap()).unwrap();
+		fs::remove_dir(directory).unwrap();
 	}
 
 	#[test]

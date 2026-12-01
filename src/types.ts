@@ -12,6 +12,7 @@ export interface DeviceInfo {
   name: string;
   protocol: string | null;
   supported: boolean;
+  monitor_available: boolean;
   is_host_controller: boolean;
   scan_error: string | null;
 }

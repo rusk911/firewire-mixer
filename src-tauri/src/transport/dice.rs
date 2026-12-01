@@ -107,14 +107,37 @@ impl TcatGlobalSectionSpecification for DiceTransport {}
 
 impl Drop for DiceTransport {
     fn drop(&mut self) {
-        self.main_loop.quit();
+        stop_dispatcher(&self._context, &self.main_loop);
         if let Some(dispatcher) = self.dispatcher.take() {
             let _ = dispatcher.join();
         }
     }
 }
 
+pub(super) fn stop_dispatcher(context: &MainContext, main_loop: &MainLoop) {
+    let main_loop = main_loop.clone();
+    let source = glib::source::idle_source_new(None, glib::Priority::HIGH, move || {
+        main_loop.quit();
+        glib::ControlFlow::Break
+    });
+    source.attach(Some(context));
+}
+
 fn is_firewire_node_path(path: &str) -> bool {
     path.strip_prefix("/dev/fw")
         .is_some_and(|node| !node.is_empty() && node.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stopping_dispatcher_before_it_runs_does_not_hang() {
+        let context = MainContext::new();
+        let main_loop = MainLoop::new(Some(&context), false);
+        stop_dispatcher(&context, &main_loop);
+        let dispatcher = main_loop.clone();
+        thread::spawn(move || dispatcher.run()).join().unwrap();
+    }
 }

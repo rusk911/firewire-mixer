@@ -51,6 +51,26 @@ Sample rate and clock source are changed only when streaming is inactive. If a
 saved value differs while streaming is active, stop streaming manually and restart
 FireMix to retry the restore; PipeWire is not stopped automatically.
 
+## Monitor
+
+The Monitor tab is available for Focusrite Saffire PRO 14, PRO 26 and PRO 40
+DICE interfaces. Output levels use the device's relative 0–127 scale, shown as
+percentages, rather than unverified dB values. Disable sets an output to maximum
+and clears Mute, per fader Dim and GD, disconnecting the output from hardware
+Dim and Mute. Reenabling restores the previous fader level, balance, Mute, Dim
+and GD settings. Monitor settings, including disabled-output settings, stereo
+links and balance, are saved in the device configuration and restored on
+reconnection. Per fader Dim reduces the relative value by 20% and is unavailable
+while an output is disabled or hardware control is active. Use the mouse wheel
+to adjust a fader, double-click for maximum, or Alt+click for minimum.
+
+GD assigns an output to both the device's Group Dim and hardware Mute group.
+Group Dim attenuation is fixed by the device; the available protocol does not
+provide a depth control. Hardware control is available only on PRO 40, follows
+the device encoder, and clears per fader Dim on enabled outputs. As with other FireWire writes, a
+failed operation may leave a partially updated device; check its levels after an
+error or reconnection.
+
 Run the Mixer math tests with Node.js 22.6 or newer:
 
 ```bash

@@ -431,6 +431,17 @@ textarea,
 .strip-meter { position: relative; width: 100%; height: 100%; overflow: hidden; border: 1px solid #34463d; background: #0b1510; }
 .strip-meter-fill { position: absolute; inset: 0; background: linear-gradient(to top, #5ab886 0%, #7fc469 72%, #d7bc57 90%, #e1735f 100%); clip-path: inset(calc(100% - var(--level, 0%)) 0 0 0); transition: clip-path 90ms linear; }
 .strip-value { color: #d9e3dc; font-family: "IBM Plex Mono", monospace; font-size: 9px; text-align: center; }
+.monitor-tab { display: flex; position: relative; width: 100%; height: 100%; min-height: 0; overflow: hidden; }
+.monitor-pairs { display: flex; flex: 1; min-width: 0; overflow-x: auto; }
+.monitor-pair { display: flex; flex: 1 0 170px; min-height: 0; flex-direction: column; border-right: 1px solid #394a42; }
+.monitor-pair-strips { display: flex; flex: 1; min-height: 0; }
+.monitor-strip { grid-template-rows: 31px 27px 28px minmax(80px, 1fr) 22px 30px; }
+.monitor-label { color: #d9e3dc; font-size: 10px; text-align: center; }
+.monitor-stereo { padding: 5px; background: #1b2925; }
+.monitor-global { display: flex; flex: 0 0 150px; flex-direction: column; gap: 12px; padding: 14px 10px; background: #16231e; border-left: 1px solid #52625a; color: #d9e3dc; }
+.monitor-note { color: #9cad9f; font-size: 10px; line-height: 1.4; }
+.monitor-fader-disabled { opacity: 0.45; }
+.monitor-strip .strip-actions button:disabled { opacity: 0.35; cursor: default; }
 .master-heading { display: grid; min-width: 0; gap: 2px; }
 .master-heading span { color: #e3a782; font-size: 9px; font-weight: 700; }
 .master-heading strong { overflow: hidden; color: #f0eee3; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
