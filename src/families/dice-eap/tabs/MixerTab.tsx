@@ -1,8 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import type { DeviceInfo, MixerBus, MixerChannel, RouterPort, RouterState } from "../../../types";
-import { balanceGain, panGain } from "../mixerMath";
+import { QRCodeSVG } from "qrcode.react";
+import type { DeviceInfo, RouterPort, RouterState } from "../../../types";
+import { channelPeak, masterPeaks } from "../mixerMath";
 import { matrixStore, useMatrixStore } from "../matrixStore";
 
 const MIN_DB = -60;
@@ -328,32 +329,6 @@ function SourceSelector({ node, router, col, stereo, label, onError }: {
   );
 }
 
-function channelPeak(
-  input: number | null,
-  channel: MixerChannel,
-  bus: MixerBus,
-  col: number,
-  side: number,
-): number | null {
-  if (input === null) return null;
-  if (channel.pfm) return input;
-
-  // Channel meters are pre-master: the master fader only affects the master meter.
-  const anySolo = bus.channels.some((candidate) => candidate.solo);
-  if (channel.muted || (anySolo && !channel.solo) || channel.fader_db === null) return null;
-
-  const override = channel.matrix_overrides[side];
-  let gain = override ?? channel.fader_db + channel.compensation_db;
-  if (override === null && channel.stereo && !!bus.channels[col + 1]) {
-    const linked = channel.stereo && !!bus.channels[col + 1];
-    const direction = side === 0 ? "left" : "right";
-    const pan = linked ? balanceGain(channel.pan, direction) : panGain(channel.pan, direction);
-    if (pan === null) return null;
-    gain += pan;
-  }
-  return input + gain;
-}
-
 export function MixerTab({ active, device, node }: { active: boolean; device: DeviceInfo; node: string }) {
   useSyncExternalStore(matrixStore.subscribeMeters, matrixStore.getMeterRevision, matrixStore.getMeterRevision);
   const { matrix, mixer, mixerLoaded, mixerError, routerState } = useMatrixStore();
@@ -361,7 +336,25 @@ export function MixerTab({ active, device, node }: { active: boolean; device: De
   const [routeError, setRouteError] = useState("");
   const [editingBus, setEditingBus] = useState<number | null>(null);
   const [busName, setBusName] = useState("");
+  const [remoteLink, setRemoteLink] = useState<{ bus: number; url: string } | null>(null);
+  const [remoteError, setRemoteError] = useState("");
   const router = routerState?.node === node ? routerState : null;
+
+  useEffect(() => {
+    if (!active || !device.guid || !mixerLoaded) return;
+    let disposed = false;
+    async function refreshUrl() {
+      try {
+        const url = await invoke<string | null>("remote_url", { guid: device.guid, bus: selectedRow });
+        if (!disposed) { setRemoteLink(url ? { bus: selectedRow, url } : null); setRemoteError(""); }
+      } catch (reason) {
+        if (!disposed) { setRemoteLink(null); setRemoteError(`Remote link: ${String(reason)}`); }
+      }
+    }
+    void refreshUrl();
+    const timer = setInterval(() => void refreshUrl(), 3000);
+    return () => { disposed = true; clearInterval(timer); };
+  }, [active, device.guid, selectedRow, mixerLoaded]);
 
   useEffect(() => {
     if (!active) return;
@@ -380,6 +373,7 @@ export function MixerTab({ active, device, node }: { active: boolean; device: De
     </div>;
   }
   const row = selectedRow < mixer.buses.length ? selectedRow : 0;
+  const remoteUrl = remoteLink?.bus === row ? remoteLink.url : null;
   const bus = mixer.buses[row];
   const stereo = bus.stereo && !!mixer.buses[row + 1];
   const sourceNames = matrix.column_labels;
@@ -387,14 +381,7 @@ export function MixerTab({ active, device, node }: { active: boolean; device: De
     if (index > 0 && mixer.buses[index - 1].stereo) return [];
     return [{ index, label: candidate.label || (candidate.stereo ? `Mix Out ${index + 1}/${index + 2}` : `Mix Out ${index + 1}`) }];
   });
-  const masterLevels = (stereo ? [row, row + 1] : [row]).map((output) => {
-    const sourceId = router?.matrix_output_port_ids[output];
-    const peaks = router?.destinations
-      .filter((destination) => destination.source_id === sourceId)
-      .map((destination) => matrixStore.getDestinationPeak(destination.port.id))
-      .filter((value): value is number => value !== null) ?? [];
-    return peaks.length && bus.master_db !== null ? Math.max(...peaks) + bus.master_db : null;
-  });
+  const masterLevels = masterPeaks(bus, row, stereo, router, matrixStore.getDestinationPeak);
 
   return (
     <section className="mixer-tab" aria-label={`${device.name} mixer`}>
@@ -411,7 +398,7 @@ export function MixerTab({ active, device, node }: { active: boolean; device: De
             title={tab.label}>{tab.label}</button>
         ))}
       </div>
-      {(mixerError || routeError) && <div className="mixer-error" role="alert">{mixerError || routeError}</div>}
+      {(mixerError || routeError || remoteError) && <div className="mixer-error" role="alert">{mixerError || routeError || remoteError}</div>}
       <div className="mixer-body">
         <div className="mixer-channels">
           {bus.channels.map((channel, col) => {
@@ -457,7 +444,7 @@ export function MixerTab({ active, device, node }: { active: boolean; device: De
             );
           })}
         </div>
-        <aside className={`mixer-master${stereo ? " is-stereo" : ""}`} aria-label="Master">
+        <aside className={`mixer-master${stereo ? " is-stereo" : ""}${remoteUrl ? " has-remote-qr" : ""}`} aria-label="Master">
           <div className="master-heading"><span>MASTER</span><strong>{tabs.find((tab) => tab.index === row)?.label}</strong></div>
           <div className="strip-top-controls">
             <button type="button" title="Stereo bus link" aria-pressed={stereo} disabled={row + 1 >= mixer.buses.length || (!stereo && !!mixer.buses[row + 1]?.stereo)}
@@ -469,7 +456,9 @@ export function MixerTab({ active, device, node }: { active: boolean; device: De
             <PeakMeter levels={masterLevels} label="Master level" />
           </div>
           <output className="strip-value">{displayDb(bus.master_db)}</output>
-          <div className="master-footer">{device.nickname || device.name}</div>
+          <div className="master-footer">{remoteUrl
+            ? <span title={remoteUrl}><QRCodeSVG value={remoteUrl} size={80} aria-label={`Remote control for bus ${row + 1}`} /></span>
+            : device.nickname || device.name}</div>
         </aside>
       </div>
     </section>

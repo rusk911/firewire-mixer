@@ -11,6 +11,7 @@ import { RouterTab } from "./tabs/RouterTab";
 import { SettingsTab } from "./tabs/SettingsTab";
 import type { MatrixState, MeterUpdate, WorkspaceProps } from "../../types";
 import { matrixStore, useMatrixStore } from "./matrixStore";
+import { useRemoteBuses } from "./remoteBuses";
 
 type Tab = "Mixer" | "Monitor" | "Matrix" | "Router" | "Settings";
 type WindowPreferences = { width: number; height: number; tab: Tab };
@@ -30,13 +31,14 @@ export function DiceWorkspace({
   const { mixer, mixerLoaded } = useMatrixStore();
   const [activeTab, setActiveTab] = useState<Tab>("Mixer");
   const [error, setError] = useState("");
+  const remoteEnabled = useRemoteBuses(device, setError);
   const [meterError, setMeterError] = useState("");
   const [meterListenerNode, setMeterListenerNode] = useState<string | null>(null);
   const meterCommands = useRef<Promise<void>>(Promise.resolve());
   const windowPreferencesInitialized = useRef<string | null>(null);
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
-  const metersActive = activeTab === "Mixer" || activeTab === "Monitor" || activeTab === "Matrix" || activeTab === "Router";
+  const metersActive = remoteEnabled || activeTab === "Mixer" || activeTab === "Monitor" || activeTab === "Matrix" || activeTab === "Router";
   const tabs = useMemo<Tab[]>(
     () => device.monitor_available ? ["Mixer", "Monitor", "Matrix", "Router", "Settings"] : ["Mixer", "Matrix", "Router", "Settings"],
     [device.monitor_available],

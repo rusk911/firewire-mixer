@@ -51,6 +51,33 @@ Sample rate and clock source are changed only when streaming is inactive. If a
 saved value differs while streaming is active, stop streaming manually and restart
 FireMix to retry the restore; PipeWire is not stopped automatically.
 
+## Remote mixer buses
+
+Enable **Settings → System → Enable websockets server** to share the mixer buses
+of an open DICE EAP device window. Scan the QR code below the master fader on a
+Mixer bus with a phone or tablet on the same network. The browser opens that bus;
+its tabs can switch to the other buses. Closing the device window disconnects
+remote clients. Controls cover levels, balance, mute, solo and PFM; routing,
+stereo links and label editing remain in the desktop application. Changes are
+applied through the device window and saved with the mixer configuration.
+Channel and master level meters follow the desktop mixer, including PFM; meter
+polling continues while the server is enabled even if another device tab is open.
+On a touch screen, drag vertically on a fader to change its level or horizontally
+to scroll the channel strips; a tap on a fader sets its level.
+In landscape orientation, tap **Full screen** to hide browser chrome where the
+browser supports the Fullscreen API. Browsers require a user gesture and do not
+permit entering full screen automatically on rotation; some mobile browsers do
+not support full screen for web pages. Turning back to portrait exits full screen
+when it was entered using this button.
+
+The server listens on all IPv4 interfaces on TCP port 17890 and uses unencrypted
+HTTP and WebSocket connections without authentication. Anyone able to reach this
+port can control the shared mixer, including from outside the local network if
+network or firewall rules permit it. Enable it only on a trusted network. The QR
+address is chosen automatically and may need to be replaced with another local
+IPv4 address on computers with multiple network interfaces. Bus links may change
+when the mixer configuration changes.
+
 ## Monitor
 
 The Monitor tab is available for Focusrite Saffire PRO 14, PRO 26 and PRO 40

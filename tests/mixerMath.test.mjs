@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createMixerState, editMatrixGain, matrixGain, panGain, projectBus } from "../src/families/dice-eap/mixerMath.ts";
+import { channelPeak, createMixerState, editMatrixGain, masterPeaks, matrixGain, panGain, projectBus } from "../src/families/dice-eap/mixerMath.ts";
 
 function matrix(rows = 2, cols = 2) {
   return {
@@ -9,6 +9,39 @@ function matrix(rows = 2, cols = 2) {
     input_peaks_db: Array(cols).fill(null),
   };
 }
+
+test("mixer meters follow PFM, mute, solo, stereo balance and master routing", () => {
+  const mixer = createMixerState(matrix(2, 2));
+  const bus = mixer.buses[0];
+  const [channel, sibling] = bus.channels;
+  channel.fader_db = -6;
+  channel.stereo = true;
+  channel.pan = 1;
+  assert.equal(channelPeak(-12, channel, bus, 0, 0), null);
+  assert.equal(channelPeak(-12, channel, bus, 0, 1), -18);
+  channel.muted = true;
+  assert.equal(channelPeak(-12, channel, bus, 0, 1), null);
+  channel.pfm = true;
+  assert.equal(channelPeak(-12, channel, bus, 0, 0), -12);
+  channel.pfm = false;
+  channel.muted = false;
+  sibling.solo = true;
+  assert.equal(channelPeak(-12, channel, bus, 0, 1), null);
+  channel.solo = true;
+  const router = {
+    matrix_output_port_ids: ["left", "right"],
+    destinations: [
+      { source_id: "left", port: { id: "a" } },
+      { source_id: "left", port: { id: "b" } },
+      { source_id: "right", port: { id: "c" } },
+    ],
+  };
+  bus.master_db = -3;
+  const peaks = { a: -18, b: -6, c: null };
+  assert.deepEqual(masterPeaks(bus, 0, true, router, (id) => peaks[id]), [-9, null]);
+  bus.master_db = null;
+  assert.deepEqual(masterPeaks(bus, 0, true, router, (id) => peaks[id]), [null, null]);
+});
 
 test("channel and master faders share a +6 dB range and sum to +12 dB", () => {
   const state = matrix(1, 1);

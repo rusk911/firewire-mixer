@@ -1,4 +1,4 @@
-import type { MatrixState, MixerBus, MixerChannel, MixerState } from "../../types";
+import type { MatrixState, MixerBus, MixerChannel, MixerState, RouterState } from "../../types";
 
 export type Gain = number | null;
 
@@ -18,6 +18,38 @@ export function balanceGain(pan: number, side: "left" | "right"): Gain {
   const position = Math.max(-1, Math.min(1, pan));
   const amplitude = side === "left" ? Math.min(1, 1 - position) : Math.min(1, 1 + position);
   return amplitude === 0 ? null : 20 * Math.log10(amplitude);
+}
+
+export function channelPeak(input: Gain, channel: MixerChannel, bus: MixerBus, col: number, side: number): Gain {
+  if (input === null) return null;
+  if (channel.pfm) return input;
+  const anySolo = bus.channels.some((candidate) => candidate.solo);
+  if (channel.muted || (anySolo && !channel.solo) || channel.fader_db === null) return null;
+  const override = channel.matrix_overrides[side];
+  let gain = override ?? channel.fader_db + channel.compensation_db;
+  if (override === null && channel.stereo && !!bus.channels[col + 1]) {
+    const pan = balanceGain(channel.pan, side === 0 ? "left" : "right");
+    if (pan === null) return null;
+    gain += pan;
+  }
+  return input + gain;
+}
+
+export function masterPeaks(
+  bus: MixerBus,
+  row: number,
+  stereo: boolean,
+  router: RouterState | null,
+  getPeak: (portId: string) => Gain,
+): Gain[] {
+  return (stereo ? [row, row + 1] : [row]).map((output) => {
+    const sourceId = router?.matrix_output_port_ids[output];
+    const peaks = router?.destinations
+      .filter((destination) => destination.source_id === sourceId)
+      .map((destination) => getPeak(destination.port.id))
+      .filter((value): value is number => value !== null) ?? [];
+    return peaks.length && bus.master_db !== null ? Math.max(...peaks) + bus.master_db : null;
+  });
 }
 
 export function matrixGain(

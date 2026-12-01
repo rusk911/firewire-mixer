@@ -53,6 +53,23 @@ pub fn run<R: Runtime>(builder: tauri::Builder<R>) {
                 .build(app)?;
 
             app.manage(AppState::new(menu));
+            let remote_app = app.handle().clone();
+            let remote = Arc::new(crate::remote::RemoteServer::new(move |control| {
+                remote_app.emit("remote-control", control)
+                    .map_err(|error| format!("Could not send remote control to window: {error}"))
+            }));
+            app.manage(remote.clone());
+            match crate::settings::startup_websockets_enabled() {
+                Ok(true) => {
+                    tauri::async_runtime::spawn(async move {
+                        if let Err(error) = remote.set_enabled(true).await {
+                            eprintln!("Could not start remote server: {error}");
+                        }
+                    });
+                }
+                Ok(false) => {}
+                Err(error) => eprintln!("Could not load remote server setting: {error}"),
+            }
             let matrix_store = Arc::new(MatrixStore::default());
             let event_app = app.handle().clone();
             matrix_store.set_meter_emitter(move |update: MeterUpdate| {
@@ -361,6 +378,11 @@ fn open_mixer_window<R: Runtime>(app: &AppHandle<R>, node_path: &str) {
 
     let url = format!("index.html?node={node_path}");
     let nickname = device.nickname.as_deref().unwrap_or(&device.name);
+    let remote = app.state::<Arc<crate::remote::RemoteServer>>().inner().clone();
+    if let Some(guid) = &device.guid
+        && let Err(error) = remote.open(node_path, guid) {
+        eprintln!("Could not register remote window: {error}");
+    }
     let (initial_width, initial_height) = match app.primary_monitor() {
         Ok(Some(monitor)) => (
             1100.0_f64.min(f64::from(monitor.work_area().size.width) / monitor.scale_factor()),
@@ -385,6 +407,7 @@ fn open_mixer_window<R: Runtime>(app: &AppHandle<R>, node_path: &str) {
             let node_path = node_path.to_owned();
             window.on_window_event(move |event| {
                 if matches!(event, WindowEvent::Destroyed) {
+                    remote.forget(&node_path);
                     matrix_store.stop_peak_polling(&node_path);
                     let store = matrix_store.clone();
                     let sessions = sessions.clone();
@@ -406,7 +429,10 @@ fn open_mixer_window<R: Runtime>(app: &AppHandle<R>, node_path: &str) {
                 }
             });
         }
-        Err(error) => eprintln!("Failed to open mixer window for {node_path}: {error}"),
+        Err(error) => {
+            remote.forget(node_path);
+            eprintln!("Failed to open mixer window for {node_path}: {error}");
+        }
     }
 }
 

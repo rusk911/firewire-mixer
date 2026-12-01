@@ -1,6 +1,7 @@
 mod app;
 pub mod commands;
 pub mod families;
+pub mod remote;
 pub mod settings;
 pub mod transport;
 
@@ -29,6 +30,10 @@ pub fn register_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri
         settings::get_app_settings,
         settings::set_compatibility_mode,
         settings::set_font_size,
+        settings::set_websockets_enabled,
+        remote::publish_remote_buses,
+        remote::remote_url,
+        remote::remote_server_running,
     ])
 }
 
