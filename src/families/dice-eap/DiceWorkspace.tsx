@@ -1,6 +1,8 @@
+import { LogicalSize } from "@tauri-apps/api/dpi";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useRef, useState } from "react";
+import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DiceHeader } from "./DiceHeader";
 import { MixerTab } from "./tabs/MixerTab";
 import { MatrixTab } from "./tabs/MatrixTab";
@@ -8,9 +10,14 @@ import { MonitorTab } from "./tabs/MonitorTab";
 import { RouterTab } from "./tabs/RouterTab";
 import { SettingsTab } from "./tabs/SettingsTab";
 import type { MatrixState, MeterUpdate, WorkspaceProps } from "../../types";
-import { matrixStore } from "./matrixStore";
+import { matrixStore, useMatrixStore } from "./matrixStore";
 
 type Tab = "Mixer" | "Monitor" | "Matrix" | "Router" | "Settings";
+type WindowPreferences = { width: number; height: number; tab: Tab };
+
+function isTab(value: unknown): value is Tab {
+  return value === "Mixer" || value === "Monitor" || value === "Matrix" || value === "Router" || value === "Settings";
+}
 
 export function DiceWorkspace({
   device,
@@ -20,13 +27,135 @@ export function DiceWorkspace({
   onClockSourceChange,
   onSampleRateChange,
 }: WorkspaceProps) {
+  const { mixer, mixerLoaded } = useMatrixStore();
   const [activeTab, setActiveTab] = useState<Tab>("Mixer");
   const [error, setError] = useState("");
   const [meterError, setMeterError] = useState("");
   const [meterListenerNode, setMeterListenerNode] = useState<string | null>(null);
   const meterCommands = useRef<Promise<void>>(Promise.resolve());
+  const windowPreferencesInitialized = useRef<string | null>(null);
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
   const metersActive = activeTab === "Mixer" || activeTab === "Monitor" || activeTab === "Matrix" || activeTab === "Router";
-  const tabs: Tab[] = device.monitor_available ? ["Mixer", "Monitor", "Matrix", "Router", "Settings"] : ["Mixer", "Matrix", "Router", "Settings"];
+  const tabs = useMemo<Tab[]>(
+    () => device.monitor_available ? ["Mixer", "Monitor", "Matrix", "Router", "Settings"] : ["Mixer", "Matrix", "Router", "Settings"],
+    [device.monitor_available],
+  );
+  const channelWidths = mixer?.buses[0]?.channels.reduce((width, channel, index, channels) => {
+    if (index > 0 && channels[index - 1].stereo) return width;
+    return width + (channel.stereo && channels[index + 1] ? 110 : 82);
+  }, 0) ?? 0;
+  const initialWidth = Math.max(744, channelWidths + 140);
+  const initialWidthRef = useRef(initialWidth);
+  initialWidthRef.current = initialWidth;
+
+  useEffect(() => {
+    if (!mixerLoaded || windowPreferencesInitialized.current === node) return;
+
+    let disposed = false;
+    let unlisten: (() => void)[] = [];
+    let saveTimer: ReturnType<typeof setTimeout> | undefined;
+    let currentPreferences: WindowPreferences | undefined;
+    let persistPreferences: ((next: WindowPreferences) => void) | undefined;
+    const key = `firemix.window-state:${encodeURIComponent(node)}`;
+
+    async function initializeWindow() {
+      try {
+        const window = getCurrentWindow();
+        const monitor = await currentMonitor();
+        if (disposed) return;
+        const scaleFactor = await window.scaleFactor();
+        const currentSize = await window.innerSize();
+        const saved = localStorage.getItem(key);
+        let preferences: WindowPreferences | null = null;
+        if (saved) {
+          const parsed: unknown = JSON.parse(saved);
+          if (parsed && typeof parsed === "object") {
+            const value = parsed as Partial<WindowPreferences>;
+            if (Number.isFinite(value.width) && Number.isFinite(value.height)
+              && Number(value.width) > 0 && Number(value.height) > 0 && isTab(value.tab)) {
+              preferences = { width: Number(value.width), height: Number(value.height), tab: value.tab };
+            }
+          }
+        }
+        if (preferences && tabs.includes(preferences.tab)) {
+          setActiveTab(preferences.tab);
+        } else if (preferences) {
+          preferences.tab = "Mixer";
+          localStorage.setItem(key, JSON.stringify(preferences));
+        }
+
+        const maxWidth = monitor ? Math.floor(monitor.workArea.size.width / monitor.scaleFactor) : Math.floor(currentSize.width / scaleFactor);
+        const maxHeight = monitor ? Math.floor(monitor.workArea.size.height / monitor.scaleFactor) : Math.floor(currentSize.height / scaleFactor);
+        const width = Math.min(maxWidth, preferences?.width ?? initialWidthRef.current);
+        const height = Math.min(maxHeight, preferences?.height ?? 700);
+        await window.setSize(new LogicalSize(width, height));
+        if (disposed) return;
+        windowPreferencesInitialized.current = node;
+
+        const initialTab = preferences && tabs.includes(preferences.tab) ? preferences.tab : "Mixer";
+        const preferencesToSave: WindowPreferences = {
+          width: preferences?.width ?? width,
+          height: preferences?.height ?? height,
+          tab: initialTab,
+        };
+        currentPreferences = preferencesToSave;
+        const savePreferences = (next: WindowPreferences) => {
+          try {
+            localStorage.setItem(key, JSON.stringify(next));
+          } catch (reason) {
+            setError(`Could not save window size and tab: ${reason instanceof Error ? reason.message : String(reason)}`);
+          }
+        };
+        persistPreferences = savePreferences;
+        savePreferences(preferencesToSave);
+        const scheduleSave = () => {
+          if (saveTimer) clearTimeout(saveTimer);
+          saveTimer = setTimeout(() => savePreferences(preferencesToSave), 300);
+        };
+
+        const stopResize = await window.onResized(({ payload }) => {
+          preferencesToSave.width = payload.width / scaleFactor;
+          preferencesToSave.height = payload.height / scaleFactor;
+          preferencesToSave.tab = activeTabRef.current;
+          scheduleSave();
+        });
+        if (disposed) stopResize();
+        else unlisten.push(stopResize);
+      } catch (reason) {
+        if (!disposed) setError(`Could not restore window size and tab: ${reason instanceof Error ? reason.message : String(reason)}`);
+      }
+    }
+
+    void initializeWindow();
+    return () => {
+      disposed = true;
+      if (saveTimer) clearTimeout(saveTimer);
+      if (currentPreferences) {
+        currentPreferences.tab = activeTabRef.current;
+        persistPreferences?.(currentPreferences);
+      }
+      unlisten.forEach((stop) => stop());
+    };
+  }, [mixerLoaded, node, tabs]);
+
+  useEffect(() => {
+    if (windowPreferencesInitialized.current !== node) return;
+    const key = `firemix.window-state:${encodeURIComponent(node)}`;
+    try {
+      const stored = localStorage.getItem(key);
+      if (!stored) return;
+      const preferences: unknown = JSON.parse(stored);
+      if (!preferences || typeof preferences !== "object") return;
+      const value = preferences as Partial<WindowPreferences>;
+      if (Number.isFinite(value.width) && Number.isFinite(value.height)
+        && Number(value.width) > 0 && Number(value.height) > 0) {
+        localStorage.setItem(key, JSON.stringify({ width: value.width, height: value.height, tab: activeTab }));
+      }
+    } catch (reason) {
+      setError(`Could not save the selected tab: ${reason instanceof Error ? reason.message : String(reason)}`);
+    }
+  }, [activeTab, node]);
 
   useEffect(() => {
     let disposed = false;

@@ -1,10 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
+import { emit } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
 
 type SettingsState = {
   compatibility_mode: boolean;
   restart_required: boolean;
+  font_size: "small" | "medium" | "large";
 };
+
+function isFontSize(value: string): value is SettingsState["font_size"] {
+  return value === "small" || value === "medium" || value === "large";
+}
 
 export default function SettingsWindow() {
   const [tab, setTab] = useState<"System" | "Appearance">("System");
@@ -26,6 +32,20 @@ export default function SettingsWindow() {
     setError("");
     try {
       setSettings(await invoke<SettingsState>("set_compatibility_mode", { enabled }));
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function setFontSize(size: SettingsState["font_size"]) {
+    setSaving(true);
+    setError("");
+    try {
+      const updated = await invoke<SettingsState>("set_font_size", { size });
+      setSettings(updated);
+      await emit("app-settings-changed", { font_size: updated.font_size });
     } catch (reason) {
       setError(String(reason));
     } finally {
@@ -65,7 +85,18 @@ export default function SettingsWindow() {
           </section>
         ) : (
           <section aria-label="Appearance settings">
-            <p>No appearance settings are available yet.</p>
+            <label className="settings-select">
+              <span>Interface font size</span>
+              <select value={settings?.font_size ?? "small"} disabled={!settings || saving}
+                onChange={(event) => {
+                  const size = event.currentTarget.value;
+                  if (isFontSize(size)) void setFontSize(size);
+                }}>
+                <option value="small">Small</option>
+                <option value="medium">Medium</option>
+                <option value="large">Large</option>
+              </select>
+            </label>
           </section>
         )}
       </main>

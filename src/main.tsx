@@ -1,13 +1,63 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { useEffect, useState } from "react";
 import App from "./App";
 import SettingsWindow from "./components/SettingsWindow";
 import "./styles.css";
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
+type FontSize = "small" | "medium" | "large";
+type SettingsChanged = { font_size: FontSize };
+
+function applyFontSize(size: FontSize) {
+  const scale = { small: 1, medium: 1.25, large: 1.5 }[size];
+  document.documentElement.style.setProperty("--font-scale", String(scale));
+}
+
+function Root() {
+  const [settingsError, setSettingsError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    let receivedChange = false;
+    let unlisten: (() => void) | undefined;
+
+    async function initializeAppearance() {
+      try {
+        const stopListening = await listen<SettingsChanged>("app-settings-changed", ({ payload }) => {
+          receivedChange = true;
+          applyFontSize(payload.font_size);
+        });
+        if (!active) {
+          stopListening();
+          return;
+        }
+        unlisten = stopListening;
+        const settings = await invoke<SettingsChanged>("get_app_settings");
+        if (active && !receivedChange) applyFontSize(settings.font_size);
+      } catch (reason) {
+        if (active) setSettingsError(reason instanceof Error ? reason.message : String(reason));
+      }
+    }
+
+    void initializeAppearance();
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, []);
+
+  return <>
+    {settingsError && <div className="settings-load-error" role="alert">Could not load application settings: {settingsError}</div>}
     {new URLSearchParams(window.location.search).get("window") === "settings"
       ? <SettingsWindow />
       : <App />}
+  </>;
+}
+
+ReactDOM.createRoot(document.getElementById("root")!).render(
+  <React.StrictMode>
+    <Root />
   </React.StrictMode>,
 );

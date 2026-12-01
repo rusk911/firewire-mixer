@@ -28,6 +28,7 @@ pub fn register_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri
         commands::stop_meter_polling,
         settings::get_app_settings,
         settings::set_compatibility_mode,
+        settings::set_font_size,
     ])
 }
 
