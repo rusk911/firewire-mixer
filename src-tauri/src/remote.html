@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>FireMix monitor</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; }
+    body { display: flex; flex-direction: column; color: #e8efeb; background: #101b1a; font: 14px "IBM Plex Sans", "Noto Sans", sans-serif; }
+    header { display: flex; align-items: center; gap: 16px; min-height: 46px; padding: 8px 14px; border-bottom: 1px solid #33423e; background: #172321; }
+    h1 { overflow: hidden; margin: 0; color: #f0eee3; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+    #status { margin: 0 0 0 auto; color: #a6b5aa; font-size: 11px; text-align: right; }
+    #status:not([data-connected="true"]) { color: #ff9a88; }
+    #fullscreen { display: none; flex: 0 0 auto; min-height: 36px; padding: 0 10px; border: 1px solid #506159; border-radius: 3px; background: #283932; color: #e8efeb; font: inherit; font-size: 11px; cursor: pointer; }
+    #fullscreen[data-visible="true"] { display: block; }
+    #fullscreen-message { margin: 0; padding: 6px 14px; border-bottom: 1px solid #72483d; background: #35251f; color: #ff9a88; font-size: 11px; }
+    #fullscreen-message:empty { display: none; }
+    #tabs { display: flex; flex: 0 0 44px; min-width: 0; gap: 2px; padding: 3px 8px 0; overflow-x: auto; border-bottom: 1px solid #405149; background: #101b19; }
+    #tabs button { flex: 0 0 auto; min-width: 75px; max-width: 180px; padding: 0 12px; overflow: hidden; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #96aaa0; font: inherit; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+    #tabs button[aria-current="page"] { border-bottom-color: #e58b60; color: #f5d0ba; background: #26332d; }
+    #mixer { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr) 120px; min-width: 0; min-height: 0; overflow-y: auto; }
+    .channels { display: flex; min-width: 0; min-height: 380px; overflow-x: auto; }
+    .strip { display: grid; flex: 1 0 112px; grid-template-rows: 36px 40px 36px minmax(160px, 1fr) 24px 40px; align-items: center; gap: 4px; min-width: 0; padding: 8px 6px 10px; border-right: 1px solid #394a42; background: linear-gradient(180deg, #25352f, #192723 70%, #1b2925); }
+    .master { grid-template-rows: 36px 40px 36px minmax(160px, 1fr) 24px 40px; min-height: 380px; padding-inline: 9px; border-right: 0; border-left: 2px solid #a2684c; background: linear-gradient(180deg, #37443b, #23332b 70%, #26362e); box-shadow: -4px 0 12px #0004; }
+    .name { display: block; min-width: 0; padding: 7px 5px; overflow: hidden; border: 1px solid #475b50; border-radius: 3px; background: #111c18; color: #d3ddd7; font-size: 11px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+    .master-heading { display: grid; min-width: 0; gap: 2px; }
+    .master-heading span { color: #e3a782; font-size: 10px; font-weight: 700; }
+    .master-heading strong { overflow: hidden; color: #f0eee3; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+    .top-controls, .actions { display: flex; min-width: 0; gap: 4px; }
+    .top-controls button, .actions button { flex: 1 1 0; min-width: 0; min-height: 40px; padding: 0 4px; border: 1px solid #506159; border-radius: 3px; background: #283932; color: #a7b8ae; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+    .top-controls button[aria-pressed="true"] { border-color: #bd805c; background: #654330; color: #ffe0bd; }
+    .actions button[aria-label="solo"][aria-pressed="true"] { border-color: #e4a95c; background: #88612c; color: #fff2cc; }
+    .actions button[aria-label="mute"][aria-pressed="true"] { border-color: #df7064; background: #833f38; color: #ffe1dd; }
+    .pan-area { position: relative; }
+    .pan-area::after { position: absolute; top: 14px; left: 50%; width: 1px; height: 8px; background: #d4dfd6; content: ""; pointer-events: none; }
+    .pan { appearance: none; width: 100%; height: 36px; margin: 0; background: transparent; cursor: pointer; touch-action: none; }
+    .pan::-webkit-slider-runnable-track { height: 5px; border: 1px solid #53675b; border-radius: 2px; background: linear-gradient(to right, #101b16 0 var(--pan-start), #dc9a70 var(--pan-start) var(--pan-end), #101b16 var(--pan-end) 100%); }
+    .pan::-webkit-slider-thumb { appearance: none; width: 16px; height: 22px; margin-top: -9px; border: 1px solid #d5c9b8; border-radius: 2px; background: linear-gradient(90deg, #7d827a, #e0e5d9 45%, #909c90); box-shadow: 0 1px 3px #0009; }
+    .pan::-moz-range-track { height: 4px; border: 1px solid #53675b; border-radius: 2px; background: linear-gradient(to right, #101b16 0 var(--pan-start), #dc9a70 var(--pan-start) var(--pan-end), #101b16 var(--pan-end) 100%); }
+    .pan::-moz-range-thumb { width: 14px; height: 20px; border: 1px solid #d5c9b8; border-radius: 2px; background: linear-gradient(90deg, #7d827a, #e0e5d9 45%, #909c90); box-shadow: 0 1px 3px #0009; }
+    .fader-area { display: flex; justify-content: center; gap: 3px; width: 100%; height: 100%; padding: 4px 0; }
+    .fader-rail { position: relative; width: 64px; height: 100%; }
+    .fader-slot { position: absolute; top: 15px; bottom: 15px; left: 39px; width: 6px; border: 1px solid #52625a; border-radius: 3px; background: #0a110e; box-shadow: inset 1px 0 2px #000; }
+    .fader-tick { position: absolute; left: 28px; width: 11px; height: 1px; background: #9cad9f; pointer-events: none; }
+    .fader-tick span { position: absolute; top: -5px; right: 13px; color: #9cad9f; font: 10px "IBM Plex Mono", monospace; white-space: nowrap; }
+    .fader-cap { position: absolute; left: 29px; width: 26px; height: 30px; border: 1px solid #75867b; border-radius: 3px; background: linear-gradient(to bottom, #f1f4eb 0 8%, #aab8a9 9% 25%, #d7dfd1 26% 43%, #48594f 44% 52%, #d7dfd1 53% 71%, #a6b5a5 72% 91%, #788b7e 92%); box-shadow: 0 2px 4px #000a; pointer-events: none; }
+    .fader { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; writing-mode: vertical-lr; direction: rtl; cursor: pointer; touch-action: none; }
+    .fader-rail:focus-within .fader-cap { outline: 2px solid #e5a678; outline-offset: 2px; }
+    .meters { display: flex; flex: 0 0 12px; height: 100%; gap: 2px; padding: 2px 0; }
+    .meter { position: relative; flex: 1; height: 100%; overflow: hidden; border: 1px solid #34463d; background: #0b1510; }
+    .meter-fill { position: absolute; inset: 0; background: linear-gradient(to top, #5ab886 0%, #7fc469 72%, #d7bc57 90%, #e1735f 100%); clip-path: inset(calc(100% - var(--level, 0%)) 0 0 0); transition: clip-path 90ms linear; }
+    .value { color: #d9e3dc; font: 12px "IBM Plex Mono", monospace; text-align: center; }
+    @media (max-width: 420px) { #mixer { grid-template-columns: minmax(0, 1fr) 98px; } .strip { flex-basis: 100px; } }
+    @media (orientation: landscape) and (max-height: 600px) {
+      header { min-height: 40px; padding: 2px max(14px, env(safe-area-inset-right)) 2px max(14px, env(safe-area-inset-left)); }
+      #tabs { flex-basis: 38px; padding-left: max(8px, env(safe-area-inset-left)); }
+      #mixer { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); padding-bottom: env(safe-area-inset-bottom); }
+      .channels, .master { min-height: 280px; }
+      .strip, .master { grid-template-rows: 28px 36px 30px minmax(80px, 1fr) 20px 36px; padding-top: 4px; padding-bottom: 4px; gap: 2px; }
+      .top-controls button, .actions button { min-height: 36px; }
+      .pan { height: 30px; }
+      .pan-area::after { top: 11px; }
+    }
+  </style>
+</head>
+<body>
+  <header><h1 id="title">FireMix monitor</h1><p id="status">Connecting…</p><button id="fullscreen" type="button">Full screen</button></header>
+  <p id="fullscreen-message" role="status"></p>
+  <nav id="tabs" aria-label="Mix buses"></nav>
+  <main id="mixer"></main>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const guid = params.get("device");
+    let bus = params.get("bus");
+    const status = document.getElementById("status");
+    const mixer = document.getElementById("mixer");
+    const tabs = document.getElementById("tabs");
+    const fullscreenButton = document.getElementById("fullscreen");
+    const fullscreenMessage = document.getElementById("fullscreen-message");
+    const landscape = window.matchMedia("(orientation: landscape)");
+    let fullscreenOwned = false;
+    function updateFullscreen() {
+      const active = document.fullscreenElement === document.documentElement;
+      fullscreenButton.dataset.visible = String(landscape.matches || active);
+      fullscreenButton.textContent = active ? "Exit full screen" : "Full screen";
+      if (!document.fullscreenElement) fullscreenOwned = false;
+    }
+    fullscreenButton.addEventListener("click", async () => {
+      fullscreenMessage.textContent = "";
+      try {
+        if (document.fullscreenElement) {
+          await document.exitFullscreen();
+        } else if (document.fullscreenEnabled && document.documentElement.requestFullscreen) {
+          await document.documentElement.requestFullscreen();
+          fullscreenOwned = document.fullscreenElement === document.documentElement;
+        } else {
+          fullscreenMessage.textContent = "Full screen is not supported by this browser.";
+        }
+      } catch (error) {
+        fullscreenMessage.textContent = `Could not change full screen: ${String(error)}`;
+      }
+      updateFullscreen();
+    });
+    document.addEventListener("fullscreenchange", updateFullscreen);
+    landscape.addEventListener("change", async () => {
+      fullscreenMessage.textContent = "";
+      if (!landscape.matches && fullscreenOwned && document.fullscreenElement === document.documentElement) {
+        try {
+          await document.exitFullscreen();
+        } catch (error) {
+          fullscreenMessage.textContent = `Could not exit full screen: ${String(error)}`;
+        }
+      }
+      updateFullscreen();
+    });
+    updateFullscreen();
+    let socket;
+    let generation = 0;
+    let structure = "";
+    let tabStructure = "";
+    let latestState = null;
+    let controls = new Map();
+    const dragging = new Set();
+    function send(action) {
+      if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(action));
+      else status.textContent = "Not connected";
+    }
+    function slider(className, min, max, step, label, action) {
+      const input = document.createElement("input");
+      input.type = "range"; input.className = className; input.min = min; input.max = max; input.step = step;
+      input.setAttribute("aria-label", label);
+      input.addEventListener("pointerdown", (event) => {
+        dragging.add(input);
+        input.setPointerCapture(event.pointerId);
+      });
+      input.addEventListener("lostpointercapture", () => {
+        dragging.delete(input);
+        if (latestState) render(latestState);
+      });
+      input.addEventListener("input", () => action(Number(input.value)));
+      return input;
+    }
+    function updatePan(input) {
+      const position = (Number(input.value) + 1) * 50;
+      input.style.setProperty("--pan-start", `${Math.min(50, position)}%`);
+      input.style.setProperty("--pan-end", `${Math.max(50, position)}%`);
+    }
+    function updateFader(strip, value) {
+      const progress = (Math.max(-60, Math.min(6, value ?? -60)) + 60) / 66;
+      strip.cap.style.top = `calc(${(1 - progress) * 100}% - ${(1 - progress) * 30}px)`;
+      strip.fader.setAttribute("aria-valuetext", value === null ? "minus infinity" : `${value.toFixed(1)} dB`);
+      strip.output.textContent = value === null ? "−∞" : `${value.toFixed(1)} dB`;
+    }
+    function updateMeters(strip, peaks) {
+      if (strip.meters.children.length !== peaks.length) {
+        strip.meters.replaceChildren();
+        for (const _ of peaks) {
+          const meter = document.createElement("div"); meter.className = "meter";
+          const fill = document.createElement("div"); fill.className = "meter-fill";
+          meter.append(fill); strip.meters.append(meter);
+        }
+      }
+      peaks.forEach((peak, index) => {
+        const level = peak === null ? 0 : Math.max(0, Math.min(100, (peak + 60) / 60 * 100));
+        strip.meters.children[index].firstElementChild.style.setProperty("--level", `${level}%`);
+      });
+    }
+    function makeStrip(channel, stereo, master, container) {
+      const element = document.createElement("section"); element.className = master ? "strip master" : "strip";
+      const name = document.createElement("strong");
+      if (master) {
+        const heading = document.createElement("div"); heading.className = "master-heading";
+        const label = document.createElement("span"); label.textContent = "MASTER";
+        heading.append(label, name); element.append(heading);
+      } else {
+        name.className = "name"; element.append(name);
+      }
+      const buttons = {};
+      const top = document.createElement("div"); top.className = "top-controls";
+      const actions = document.createElement("div"); actions.className = "actions";
+      if (!master) {
+        for (const [type, label] of [["pfm", "PFM"], ["solo", "S"], ["mute", "M"]]) {
+          const button = document.createElement("button"); button.type = "button"; button.textContent = label;
+          button.setAttribute("aria-label", type);
+          button.addEventListener("click", () => {
+            const value = button.getAttribute("aria-pressed") !== "true";
+            button.setAttribute("aria-pressed", String(value));
+            send({ type, channel: channel.index, value });
+          });
+          buttons[type] = button;
+          (type === "pfm" ? top : actions).append(button);
+        }
+      }
+      element.append(top);
+      const pan = !master && stereo ? slider("pan", -1, 1, 0.01, `Balance ${channel.index + 1}`,
+        (value) => { updatePan(pan); send({ type: "pan", channel: channel.index, value }); }) : null;
+      const panArea = document.createElement("div");
+      if (pan) { panArea.className = "pan-area"; panArea.append(pan); }
+      element.append(panArea);
+
+      const area = document.createElement("div"); area.className = "fader-area";
+      const rail = document.createElement("div"); rail.className = "fader-rail";
+      const slot = document.createElement("div"); slot.className = "fader-slot"; rail.append(slot);
+      for (const tick of [6, 0, -12, -24, -36, -48, -60]) {
+        const mark = document.createElement("span"); mark.className = "fader-tick";
+        const progress = (tick + 60) / 66;
+        mark.style.top = `calc(${(1 - progress) * 100}% + ${30 * progress - 15}px)`;
+        const text = document.createElement("span"); text.textContent = tick === -60 ? "−∞" : tick > 0 ? `+${tick}` : String(tick);
+        mark.append(text); rail.append(mark);
+      }
+      const cap = document.createElement("span"); cap.className = "fader-cap"; rail.append(cap);
+      const fader = document.createElement("input"); fader.className = "fader"; fader.type = "range";
+      fader.min = -60; fader.max = 6; fader.step = 0.1;
+      fader.setAttribute("aria-label", master ? "Master level" : `Level ${channel.index + 1}`);
+      const output = document.createElement("output"); output.className = "value";
+      const meters = document.createElement("div"); meters.className = "meters";
+      meters.setAttribute("aria-label", master ? "Master meter" : `Meter ${channel.index + 1}`);
+      const strip = { name, pan, fader, cap, output, buttons, meters };
+      function changeFader(value) {
+        const db = value <= -60 ? null : value;
+        updateFader(strip, db);
+        send(master ? { type: "master", value: db } : { type: "fader", channel: channel.index, value: db });
+      }
+      function moveFader(event) {
+        const bounds = rail.getBoundingClientRect();
+        const position = Math.max(0, Math.min(1, (bounds.bottom - 15 - event.clientY) / Math.max(1, bounds.height - 30)));
+        const value = Math.round((-60 + position * 66) * 10) / 10;
+        fader.value = value;
+        changeFader(value);
+      }
+      let pointer = null;
+      fader.addEventListener("pointerdown", (event) => {
+        if (event.button !== 0 || pointer) return;
+        event.preventDefault();
+        const channels = mixer.querySelector(".channels");
+        pointer = {
+          id: event.pointerId, touch: event.pointerType === "touch", x: event.clientX, y: event.clientY,
+          scrollLeft: channels.scrollLeft, channels, direction: null,
+        };
+        fader.focus(); fader.setPointerCapture(event.pointerId);
+        if (!pointer.touch) { dragging.add(fader); moveFader(event); }
+      });
+      fader.addEventListener("pointermove", (event) => {
+        if (!pointer || pointer.id !== event.pointerId || !fader.hasPointerCapture(event.pointerId)) return;
+        if (!pointer.touch) { moveFader(event); return; }
+        const dx = event.clientX - pointer.x;
+        const dy = event.clientY - pointer.y;
+        if (!pointer.direction && Math.hypot(dx, dy) >= 8) {
+          pointer.direction = Math.abs(dx) > Math.abs(dy) ? "horizontal" : "vertical";
+          if (pointer.direction === "vertical") dragging.add(fader);
+        }
+        if (pointer.direction === "horizontal") pointer.channels.scrollLeft = pointer.scrollLeft - dx;
+        else if (pointer.direction === "vertical") moveFader(event);
+      });
+      fader.addEventListener("pointerup", (event) => {
+        if (pointer?.id === event.pointerId && pointer.touch && !pointer.direction) moveFader(event);
+      });
+      fader.addEventListener("lostpointercapture", (event) => {
+        if (pointer?.id !== event.pointerId) return;
+        pointer = null;
+        dragging.delete(fader);
+        if (latestState) render(latestState);
+      });
+      fader.addEventListener("input", () => { if (!pointer) changeFader(Number(fader.value)); });
+      rail.append(fader); area.append(rail, meters); element.append(area, output, actions);
+      container.append(element);
+      return strip;
+    }
+    function render(state) {
+      latestState = state;
+      document.getElementById("title").textContent = state.name;
+      const key = JSON.stringify([state.stereo, state.channels.map((channel) => channel.index)]);
+      if (key !== structure) {
+        structure = key; mixer.replaceChildren(); controls = new Map();
+        const channels = document.createElement("div"); channels.className = "channels"; mixer.append(channels);
+        for (const channel of state.channels) controls.set(channel.index, makeStrip(channel, state.stereo, false, channels));
+        controls.set("master", makeStrip({}, false, true, mixer));
+      }
+      for (const channel of state.channels) {
+        const strip = controls.get(channel.index);
+        strip.name.textContent = channel.name;
+        updateMeters(strip, channel.peaks_db);
+        if (!dragging.has(strip.fader)) { strip.fader.value = channel.fader_db ?? -60; updateFader(strip, channel.fader_db); }
+        if (strip.pan && !dragging.has(strip.pan)) { strip.pan.value = channel.pan; updatePan(strip.pan); }
+        for (const type of ["mute", "solo", "pfm"]) {
+          const value = type === "mute" ? channel.muted : type === "solo" ? channel.solo : channel.pfm;
+          strip.buttons[type].setAttribute("aria-pressed", String(value));
+        }
+      }
+      const master = controls.get("master");
+      master.name.textContent = state.name;
+      updateMeters(master, state.master_peaks_db);
+      if (!dragging.has(master.fader)) { master.fader.value = state.master_db ?? -60; updateFader(master, state.master_db); }
+    }
+    function renderTabs(entries) {
+      const key = JSON.stringify([bus, entries]);
+      if (key === tabStructure) return;
+      tabStructure = key;
+      tabs.replaceChildren();
+      for (const entry of entries) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = entry.name;
+        if (String(entry.index) === bus) button.setAttribute("aria-current", "page");
+        button.addEventListener("click", () => {
+          if (String(entry.index) === bus) return;
+          bus = String(entry.index);
+          mixer.replaceChildren();
+          structure = "";
+          latestState = null;
+          const url = new URL(location.href);
+          url.searchParams.set("bus", bus);
+          history.replaceState(null, "", url);
+          connect();
+        });
+        tabs.append(button);
+      }
+    }
+    function connect() {
+      if (!guid || !/^\d+$/.test(bus ?? "")) { status.textContent = "Invalid mixer link"; return; }
+      const current = ++generation;
+      socket?.close();
+      const connection = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/${encodeURIComponent(guid)}/${bus}`);
+      socket = connection;
+      connection.onopen = () => { if (current === generation) { status.textContent = "Connected"; status.dataset.connected = "true"; } };
+      connection.onmessage = ({ data }) => {
+        if (current !== generation) return;
+        const message = JSON.parse(data);
+        if (message.error) { status.textContent = message.error; status.dataset.connected = "false"; }
+        if (message.state) { status.textContent = "Connected"; status.dataset.connected = "true"; renderTabs(message.tabs); render(message.state); }
+      };
+      connection.onclose = () => {
+        if (current !== generation) return;
+        status.textContent = "Disconnected — device window or server is closed";
+        status.dataset.connected = "false";
+        mixer.replaceChildren();
+        structure = "";
+        latestState = null;
+        setTimeout(() => { if (current === generation) connect(); }, 3000);
+      };
+      connection.onerror = () => connection.close();
+    }
+    connect();
+  </script>
+</body>
+</html>

@@ -6,6 +6,7 @@ type SettingsState = {
   compatibility_mode: boolean;
   restart_required: boolean;
   font_size: "small" | "medium" | "large";
+  websockets_enabled: boolean;
 };
 
 function isFontSize(value: string): value is SettingsState["font_size"] {
@@ -17,6 +18,7 @@ export default function SettingsWindow() {
   const [settings, setSettings] = useState<SettingsState | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [serverRunning, setServerRunning] = useState<boolean | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -25,6 +27,21 @@ export default function SettingsWindow() {
       (reason) => { if (active) setError(String(reason)); },
     );
     return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    async function refresh() {
+      try {
+        const running = await invoke<boolean>("remote_server_running");
+        if (active) setServerRunning(running);
+      } catch (reason) {
+        if (active) setError(`Remote server: ${String(reason)}`);
+      }
+    }
+    void refresh();
+    const timer = setInterval(() => void refresh(), 3000);
+    return () => { active = false; clearInterval(timer); };
   }, []);
 
   async function setCompatibilityMode(enabled: boolean) {
@@ -72,6 +89,20 @@ export default function SettingsWindow() {
         {error && <div className="workspace-error" role="alert">{error}</div>}
         {tab === "System" ? (
           <section aria-label="System settings">
+            <label className="settings-checkbox">
+              <input type="checkbox" checked={settings?.websockets_enabled ?? false}
+                disabled={!settings || saving}
+                onChange={(event) => {
+                  setSaving(true);
+                  setError("");
+                  void invoke<SettingsState>("set_websockets_enabled", { enabled: event.currentTarget.checked })
+                    .then(setSettings, (reason: unknown) => setError(String(reason)))
+                    .finally(() => setSaving(false));
+                }} />
+              <span>Enable websockets server</span>
+            </label>
+            <p>Allows anyone on the local network to control shared mixer buses without authentication.</p>
+            {settings?.websockets_enabled && serverRunning === false && <p role="alert">Remote server is not running. Disable and enable it again to retry.</p>}
             <label className="settings-checkbox">
               <input type="checkbox" checked={settings?.compatibility_mode ?? false}
                 disabled={!settings || saving}

@@ -1,7 +1,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -23,6 +23,7 @@ pub enum FontSize {
 struct AppSettings {
     compatibility_mode: bool,
     font_size: FontSize,
+    websockets_enabled: bool,
 }
 
 #[derive(Serialize)]
@@ -30,6 +31,7 @@ pub struct SettingsState {
     compatibility_mode: bool,
     restart_required: bool,
     font_size: FontSize,
+    websockets_enabled: bool,
 }
 
 pub struct SettingsRuntime {
@@ -50,6 +52,7 @@ impl SettingsRuntime {
             compatibility_mode: settings.compatibility_mode,
             restart_required: settings.compatibility_mode != self.startup_compatibility_mode,
             font_size: settings.font_size,
+            websockets_enabled: settings.websockets_enabled,
         }
     }
 }
@@ -94,6 +97,32 @@ pub fn startup_compatibility_mode() -> Result<bool, String> {
     Ok(load(&settings_directory()?)?.compatibility_mode)
 }
 
+pub fn startup_websockets_enabled() -> Result<bool, String> {
+    Ok(load(&settings_directory()?)?.websockets_enabled)
+}
+
+#[tauri::command]
+pub async fn set_websockets_enabled(
+    runtime: State<'_, SettingsRuntime>,
+    server: State<'_, Arc<crate::remote::RemoteServer>>,
+    enabled: bool,
+) -> Result<SettingsState, String> {
+    let was_enabled = server.is_enabled();
+    server.set_enabled(enabled).await?;
+    let result = (|| {
+        let _guard = runtime.lock.lock().map_err(|error| format!("Application settings lock failed: {error}"))?;
+        let directory = settings_directory()?;
+        let mut settings = load(&directory)?;
+        settings.websockets_enabled = enabled;
+        save(&directory, &settings)?;
+        Ok(runtime.state(settings))
+    })();
+    if result.is_err() {
+        server.set_enabled(was_enabled).await?;
+    }
+    result
+}
+
 #[tauri::command]
 pub fn get_app_settings(runtime: State<'_, SettingsRuntime>) -> Result<SettingsState, String> {
     let _guard = runtime.lock.lock().map_err(|error| format!("Application settings lock failed: {error}"))?;
@@ -135,7 +164,7 @@ mod tests {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos();
         let directory = std::env::temp_dir().join(format!("firemix-settings-{}-{nonce}", std::process::id()));
         assert_eq!(load(&directory).expect("missing settings"), AppSettings::default());
-        let enabled = AppSettings { compatibility_mode: true, font_size: FontSize::Large };
+        let enabled = AppSettings { compatibility_mode: true, font_size: FontSize::Large, websockets_enabled: true };
         save(&directory, &enabled).expect("save settings");
         assert_eq!(load(&directory).expect("load settings"), enabled);
         save(&directory, &AppSettings::default()).expect("disable settings");
