@@ -1,6 +1,7 @@
 mod app;
 pub mod commands;
 pub mod families;
+pub mod settings;
 pub mod transport;
 
 pub fn register_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
@@ -25,9 +26,12 @@ pub fn register_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri
         commands::discard_mixer_configuration,
         commands::start_meter_polling,
         commands::stop_meter_polling,
+        settings::get_app_settings,
+        settings::set_compatibility_mode,
     ])
 }
 
-pub fn run() {
-    app::run(register_commands(tauri::Builder::default()));
+pub fn run(compatibility_mode: bool) {
+    app::run(register_commands(tauri::Builder::default())
+        .manage(settings::SettingsRuntime::new(compatibility_mode)));
 }

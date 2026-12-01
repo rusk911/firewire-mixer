@@ -278,6 +278,49 @@ textarea,
   display: none;
 }
 
+.settings-window {
+  display: grid;
+  height: 100%;
+  grid-template-rows: auto 34px minmax(0, 1fr);
+}
+
+.settings-window-header {
+  padding: 18px 22px 14px;
+}
+
+.settings-window-header h1 {
+  margin: 4px 0 0;
+  font-size: 20px;
+}
+
+.settings-window-content {
+  overflow: auto;
+  padding: 24px 22px;
+}
+
+.settings-window-content p {
+  max-width: 520px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.settings-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.settings-checkbox input {
+  accent-color: var(--accent);
+}
+
+.settings-window-content .settings-restart {
+  color: var(--accent-bright);
+}
+
 .mixer-tab {
   display: grid;
   width: 100%;
