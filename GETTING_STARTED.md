@@ -4,7 +4,7 @@
 - Linux (Ubuntu 22.04+ recommended)
 - Rust toolchain (`rustup`)
 - Node.js 22.6 or newer
-- System packages: `build-essential pkg-config curl wget file libssl-dev libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev libayatana-appindicator3-dev`
+- System packages: `build-essential pkg-config curl wget file libssl-dev libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev libayatana-appindicator3-dev libhinawa-dev libasound2-dev`
 
 ## Build Dependencies
 Install the system packages required to build the Tauri application:
@@ -12,7 +12,8 @@ Install the system packages required to build the Tauri application:
 ```bash
 sudo apt update
 sudo apt install -y build-essential pkg-config curl wget file libssl-dev \
-    libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev libayatana-appindicator3-dev
+    libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev libayatana-appindicator3-dev \
+    libhinawa-dev libasound2-dev
 ```
 
 `libwebkit2gtk-4.1-dev` provides the WebKitGTK, JavaScriptCoreGTK, and libsoup development dependencies required by Tauri on Linux.
@@ -47,10 +48,19 @@ Run mixer math tests:
 npm run test:mixer
 ```
 
-## Build for release
+## Build Linux packages
 ```bash
-npm run tauri:build
+npm ci
+./scripts/package-linux.sh
 ```
+
+The Debian and AppImage packages are written to
+`src-tauri/target/release/bundle/deb/` and
+`src-tauri/target/release/bundle/appimage/` by default. Tauri may download
+AppImage packaging tools on the first build. Running an AppImage normally
+requires FUSE 2 (`libfuse2` or `libfuse2t64`, depending on the distribution).
+Installing the Debian package requires `libhinawa4` in the target
+distribution's repositories.
 
 ## Additional Resources
 - **Contributing** – see [CONTRIBUTING.md](CONTRIBUTING.md) for how to add support for new devices.

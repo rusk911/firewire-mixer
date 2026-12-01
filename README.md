@@ -9,7 +9,8 @@ Install the system packages required to build the Tauri application:
 ```bash
 sudo apt update
 sudo apt install -y build-essential pkg-config curl wget file libssl-dev \
-        libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev libayatana-appindicator3-dev
+        libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev libayatana-appindicator3-dev \
+        libhinawa-dev libasound2-dev
 ```
 
 `libwebkit2gtk-4.1-dev` provides the WebKitGTK, JavaScriptCoreGTK, and libsoup
@@ -54,8 +55,8 @@ FireMix to retry the restore; PipeWire is not stopped automatically.
 ## Remote mixer buses
 
 Enable **Settings → System → Enable websockets server** to share the mixer buses
-of an open DICE EAP device window. Scan the QR code below the master fader on a
-Mixer bus with a phone or tablet on the same network. The browser opens that bus;
+of an open DICE EAP device window. On the device's **Settings** tab, choose a
+bus and scan its QR code with a phone or tablet on the same network. The browser opens that bus;
 its tabs can switch to the other buses. Closing the device window disconnects
 remote clients. Controls cover levels, balance, mute, solo and PFM; routing,
 stereo links and label editing remain in the desktop application. Changes are
@@ -110,8 +111,19 @@ Run the Mixer math tests with Node.js 22.6 or newer:
 npm run test:mixer
 ```
 
-Build the desktop application for release:
+Build Debian and AppImage packages on Linux:
 
 ```bash
-npm run tauri:build
+npm ci
+./scripts/package-linux.sh
 ```
+
+The script uses Tauri's release bundler and may download AppImage packaging tools
+on its first run. By default, the packages are written to
+`src-tauri/target/release/bundle/deb/` and
+`src-tauri/target/release/bundle/appimage/`; `CARGO_TARGET_DIR` changes the
+target directory. AppImages normally need FUSE 2 on the system where they run
+(`libfuse2` or `libfuse2t64`, depending on the distribution). Build on a
+distribution no newer than the oldest intended target to improve compatibility.
+The Debian package requires the `libhinawa4` runtime package to be available in
+the target distribution's repositories.

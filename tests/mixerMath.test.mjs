@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { channelPeak, createMixerState, editMatrixGain, masterPeaks, matrixGain, panGain, projectBus } from "../src/families/dice-eap/mixerMath.ts";
+import { channelPeak, createMixerState, editMatrixGain, masterPeaks, matrixGain, mixerBusTabs, panGain, projectBus } from "../src/families/dice-eap/mixerMath.ts";
 
 function matrix(rows = 2, cols = 2) {
   return {
@@ -9,6 +9,19 @@ function matrix(rows = 2, cols = 2) {
     input_peaks_db: Array(cols).fill(null),
   };
 }
+
+test("mixer bus choices include named, mono and stereo buses but not stereo partners", () => {
+  const mixer = createMixerState(matrix(5, 1));
+  mixer.buses[0].stereo = true;
+  mixer.buses[2].label = "Phones";
+  mixer.buses[3].stereo = true;
+  assert.deepEqual(mixerBusTabs(mixer.buses), [
+    { index: 0, label: "Mix Out 1/2" },
+    { index: 2, label: "Phones" },
+    { index: 3, label: "Mix Out 4/5" },
+  ]);
+  assert.deepEqual(mixerBusTabs([]), []);
+});
 
 test("mixer meters follow PFM, mute, solo, stereo balance and master routing", () => {
   const mixer = createMixerState(matrix(2, 2));
