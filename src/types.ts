@@ -34,6 +34,8 @@ export interface DiceGlobalState {
   stream_active: boolean;
 }
 
+export type DiceStatus = Pick<DiceGlobalState, "clock_locked" | "stream_active">;
+
 export interface MatrixState {
   node: string;
   rows: number;
@@ -124,6 +126,7 @@ export interface WorkspaceProps {
   device: DeviceInfo;
   node: string;
   globalState?: DiceGlobalState;
+  globalStateError?: string;
   onNicknameChange?: (name: string) => Promise<DiceGlobalState>;
   onClockSourceChange?: (source: string) => Promise<DiceGlobalState>;
   onSampleRateChange?: (rate: number) => Promise<DiceGlobalState>;

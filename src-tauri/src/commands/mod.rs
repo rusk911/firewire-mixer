@@ -48,6 +48,11 @@ pub fn get_dice_global_state(node: String) -> Result<DiceGlobalState, String> {
 }
 
 #[tauri::command]
+pub async fn get_dice_status(node: String) -> Result<dice_eap::DiceStatus, String> {
+    dice_eap::get_status(&node)
+}
+
+#[tauri::command]
 pub fn set_dice_nickname(node: String, name: String) -> Result<DiceGlobalState, String> {
     dice_eap::set_nickname(&node, &name)
 }

@@ -48,7 +48,9 @@ source, and sample rate in `~/.config/firemix/<device_guid>.json` (or under
 configuration is applied to the matching device, overwriting its current settings.
 Invalid or mismatched snapshots are rejected; a hardware error during restore can
 leave settings partially applied and is reported by the application.
-Sample rate and clock source are changed only when streaming is inactive. If a
+Sample rate and clock source are read-only while streaming is active; the device
+status refreshes every two seconds. If status cannot be refreshed, these controls
+remain read-only until communication is restored. If a
 saved value differs while streaming is active, stop streaming manually and restart
 FireMix to retry the restore; PipeWire is not stopped automatically.
 

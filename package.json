@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "test:mixer": "node --experimental-strip-types --test tests/mixerMath.test.mjs",
     "test:monitor": "node --experimental-strip-types --test tests/monitorQueue.test.mjs tests/monitorMeter.test.mjs",
+    "test:header": "node --test tests/diceHeader.test.mjs",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build"
   },

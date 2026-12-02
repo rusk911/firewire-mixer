@@ -183,6 +183,11 @@ textarea,
   font-size: calc(10px * var(--font-scale, 1));
 }
 
+.header-select select:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
 .device-indicators {
   display: flex;
   align-items: center;
