@@ -9,6 +9,7 @@ pub fn register_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri
     builder.invoke_handler(tauri::generate_handler![
         commands::list_devices,
         commands::get_dice_global_state,
+        commands::get_dice_status,
         commands::set_dice_nickname,
         commands::set_dice_clock_source,
         commands::set_dice_sample_rate,

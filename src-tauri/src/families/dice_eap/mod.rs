@@ -32,6 +32,12 @@ pub struct DiceGlobalState {
     pub stream_active: bool,
 }
 
+#[derive(Debug, Serialize)]
+pub struct DiceStatus {
+    pub clock_locked: bool,
+    pub stream_active: bool,
+}
+
 pub struct Driver;
 
 impl DeviceFamilyDriver for Driver {
@@ -49,6 +55,15 @@ pub fn get_global_state(node_path: &str) -> Result<DiceGlobalState, String> {
     let transport = DiceTransport::open(node_path)?;
     let (_, params) = transport.read_global_section()?;
     Ok(to_state(node_path, &params, device_nickname(&device, &params)))
+}
+
+pub fn get_status(node_path: &str) -> Result<DiceStatus, String> {
+    let transport = DiceTransport::open(node_path)?;
+    let (_, params) = transport.read_global_section()?;
+    Ok(DiceStatus {
+        clock_locked: params.clock_status.src_is_locked,
+        stream_active: params.enable,
+    })
 }
 
 pub fn set_nickname(node_path: &str, name: &str) -> Result<DiceGlobalState, String> {

@@ -24,6 +24,7 @@ export function DiceWorkspace({
   device,
   node,
   globalState,
+  globalStateError,
   onNicknameChange,
   onClockSourceChange,
   onSampleRateChange,
@@ -231,6 +232,7 @@ export function DiceWorkspace({
       <DiceHeader
         device={device}
         state={globalState}
+        statusUnavailable={!!globalStateError}
         onNicknameSave={(name) => safelyUpdate(onNicknameChange, name)}
         onClockSourceSelect={(source) => safelyUpdate(onClockSourceChange, source)}
         onSampleRateSelect={(rate) => safelyUpdate(onSampleRateChange, rate)}
@@ -249,6 +251,7 @@ export function DiceWorkspace({
         ))}
       </nav>
       <main className="workspace-content">
+        {globalStateError && <div className="workspace-error" role="alert">Device status refresh: {globalStateError}</div>}
         {error && <div className="workspace-error" role="alert">{error}</div>}
         {!error && metersActive && meterError && (
           <div className="workspace-error" role="alert">Meter polling: {meterError}</div>

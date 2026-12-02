@@ -4,6 +4,7 @@ import type { DeviceInfo, DiceGlobalState } from "../../types";
 interface DiceHeaderProps {
   device: DeviceInfo;
   state: DiceGlobalState;
+  statusUnavailable: boolean;
   onNicknameSave: (name: string) => Promise<void>;
   onClockSourceSelect: (source: string) => void;
   onSampleRateSelect: (rate: number) => void;
@@ -12,10 +13,15 @@ interface DiceHeaderProps {
 export function DiceHeader({
   device,
   state,
+  statusUnavailable,
   onNicknameSave,
   onClockSourceSelect,
   onSampleRateSelect,
 }: DiceHeaderProps) {
+  const clockControlsDisabled = state.stream_active || statusUnavailable;
+  const clockControlsTitle = statusUnavailable
+    ? "Device status is unavailable; clock controls are read-only."
+    : state.stream_active ? "Stop streaming to change clock settings." : undefined;
   const [nickname, setNickname] = useState(state.nickname);
   const [saving, setSaving] = useState(false);
   const savingNickname = useRef<string | null>(null);
@@ -64,7 +70,12 @@ export function DiceHeader({
 
       <label className="header-select">
         <span>Clock source</span>
-        <select onChange={(event) => onClockSourceSelect(event.target.value)} value={state.clock_source}>
+        <select
+          disabled={clockControlsDisabled}
+          title={clockControlsTitle}
+          onChange={(event) => onClockSourceSelect(event.target.value)}
+          value={state.clock_source}
+        >
           {state.clock_sources.map((source) => (
             <option key={source.value} value={source.value}>{source.label}</option>
           ))}
@@ -74,6 +85,8 @@ export function DiceHeader({
       <label className="header-select sample-rate-select">
         <span>Sample rate</span>
         <select
+          disabled={clockControlsDisabled}
+          title={clockControlsTitle}
           onChange={(event) => onSampleRateSelect(Number(event.target.value))}
           value={state.sample_rate ?? ""}
         >

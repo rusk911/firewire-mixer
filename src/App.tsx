@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { familyWorkspaceRegistry } from "./families/registry";
-import type { DeviceInfo, DeviceFamily, DiceGlobalState } from "./types";
+import type { DeviceInfo, DeviceFamily, DiceGlobalState, DiceStatus } from "./types";
 
 type LoadState = "loading" | "ready" | "error";
 
@@ -11,6 +11,9 @@ export default function App() {
   const [device, setDevice] = useState<DeviceInfo | null>(null);
   const [globalState, setGlobalState] = useState<DiceGlobalState | null>(null);
   const [error, setError] = useState("");
+  const [globalStateError, setGlobalStateError] = useState("");
+  const globalStateVersion = useRef(0);
+  const pendingUpdates = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -46,10 +49,47 @@ export default function App() {
     };
   }, [node]);
 
+  useEffect(() => {
+    if (loadState !== "ready" || device?.family !== "dice_eap") return;
+
+    let active = true;
+    let polling = false;
+    async function refreshGlobalState() {
+      if (polling || pendingUpdates.current > 0) return;
+      polling = true;
+      const version = globalStateVersion.current;
+      try {
+        const status = await invoke<DiceStatus>("get_dice_status", { node });
+        if (active && version === globalStateVersion.current && pendingUpdates.current === 0) {
+          setGlobalState((state) => state ? { ...state, ...status } : state);
+          setGlobalStateError("");
+        }
+      } catch (reason) {
+        if (active && version === globalStateVersion.current && pendingUpdates.current === 0) {
+          setGlobalStateError(reason instanceof Error ? reason.message : String(reason));
+        }
+      } finally {
+        polling = false;
+      }
+    }
+
+    const timer = window.setInterval(() => void refreshGlobalState(), 2000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [device?.family, loadState, node]);
+
   async function updateGlobalState(operation: Promise<DiceGlobalState>) {
-    const updated = await operation;
-    setGlobalState(updated);
-    return updated;
+    globalStateVersion.current += 1;
+    pendingUpdates.current += 1;
+    try {
+      const updated = await operation;
+      setGlobalState(updated);
+      return updated;
+    } finally {
+      pendingUpdates.current -= 1;
+    }
   }
 
   if (loadState === "loading") {
@@ -84,6 +124,7 @@ export default function App() {
       device={device}
       node={node}
       globalState={globalState ?? undefined}
+      globalStateError={globalStateError}
       onNicknameChange={(name) =>
         updateGlobalState(invoke<DiceGlobalState>("set_dice_nickname", { node, name }))
       }
