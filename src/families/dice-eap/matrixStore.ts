@@ -56,6 +56,7 @@ const pendingWrites = new Map<string, MatrixChange>();
 const previewWrites = new Map<string, MatrixChange>();
 const stagedWrites = new Map<string, MatrixChange>();
 let writeInFlight = false;
+let writeCycle: Promise<void> | null = null;
 let mixerRevision = 0;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let saveInFlight = false;
@@ -126,35 +127,43 @@ function queueChanges(changes: MatrixChange[]) {
   else saveLater();
 }
 
-async function drainWrites() {
-  if (writeInFlight || !snapshot.matrix) return;
+async function drainWrites(): Promise<void> {
+  if (writeCycle) return writeCycle;
+  if (!snapshot.matrix) return;
   writeInFlight = true;
   const node = snapshot.matrix.node;
-  try {
-    while (pendingWrites.size > 0) {
-      const updates = [...pendingWrites.values()];
-      pendingWrites.clear();
-      await invoke<MatrixState>("set_matrix_cells", { node, updates });
-    }
-    saveLater();
-  } catch (reason) {
-    pendingWrites.clear();
-    previewWrites.clear();
-    stagedWrites.clear();
-    saveRequested = false;
-    mixerRevision += 1;
-    const message = reason instanceof Error ? reason.message : String(reason);
+  writeCycle = (async () => {
     try {
-      await invoke("discard_mixer_configuration", { node, revision: mixerRevision });
-      const matrix = await invoke<MatrixState>("get_matrix_state", { node });
-      if (snapshot.matrix?.node === node) {
-        publish({ ...snapshot, matrix, mixer: createMixerState(matrix), mixerLoaded: false, mixerError: message });
+      while (pendingWrites.size > 0) {
+        const updates = [...pendingWrites.values()];
+        pendingWrites.clear();
+        await invoke<MatrixState>("set_matrix_cells", { node, updates });
       }
-    } catch (reloadReason) {
-      publish({ ...snapshot, mixerLoaded: false, mixerError: `${message}; ${String(reloadReason)}` });
+      saveLater();
+    } catch (reason) {
+      pendingWrites.clear();
+      previewWrites.clear();
+      stagedWrites.clear();
+      saveRequested = false;
+      mixerRevision += 1;
+      const message = reason instanceof Error ? reason.message : String(reason);
+      try {
+        await invoke("discard_mixer_configuration", { node, revision: mixerRevision });
+        const matrix = await invoke<MatrixState>("get_matrix_state", { node });
+        if (snapshot.matrix?.node === node) {
+          publish({ ...snapshot, matrix, mixer: createMixerState(matrix), mixerLoaded: false, mixerError: message });
+        }
+      } catch (reloadReason) {
+        publish({ ...snapshot, mixerLoaded: false, mixerError: `${message}; ${String(reloadReason)}` });
+      }
+    } finally {
+      writeInFlight = false;
     }
+  })();
+  try {
+    await writeCycle;
   } finally {
-    writeInFlight = false;
+    writeCycle = null;
     if (pendingWrites.size > 0) void drainWrites();
   }
 }
@@ -379,6 +388,36 @@ export const matrixStore = {
   persist(): void {
     stageChanges([]);
     saveLater();
+  },
+
+  async flush(): Promise<void> {
+    await drainWrites();
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = undefined;
+    const { matrix, mixer, mixerLoaded } = snapshot;
+    if (!matrix || !mixer || !mixerLoaded) throw new Error("Mixer configuration is not ready");
+    const revision = mixerRevision;
+    await invoke("save_mixer_configuration", { node: matrix.node, mixerState: mixer, revision });
+    saveRequested = false;
+    if (mixerRevision === revision) stagedWrites.clear();
+  },
+
+  replaceFromPreset(matrix: MatrixState, mixer: MixerState, revision: number): void {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = undefined;
+    pendingWrites.clear();
+    previewWrites.clear();
+    stagedWrites.clear();
+    saveRequested = false;
+    mixerRevision = revision;
+    publish({
+      ...snapshot,
+      matrix,
+      mixer,
+      mixerLoaded: true,
+      mixerError: "",
+      busStrips: projectBusStrips(matrix, snapshot.busStrips),
+    });
   },
 
   setCell(row: number, col: number, db: number | null): void {

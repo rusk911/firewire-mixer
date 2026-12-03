@@ -1,13 +1,27 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import type { DeviceInfo } from "../../../types";
+import type { DeviceInfo, PresetCatalog } from "../../../types";
 import { useMatrixStore, useRouterState } from "../matrixStore";
 import { mixerBusHasDestination, mixerBusTabs } from "../mixerMath";
 
 type SettingsSection = "Device" | "Mixer" | "Preset" | "Web";
 
-export function SettingsTab({ device, node, remoteEnabled, websocketsEnabled, hideUnused, hideUnusedDisabled, onHideUnusedChange }: {
+export function SettingsTab({
+  device,
+  node,
+  remoteEnabled,
+  websocketsEnabled,
+  hideUnused,
+  hideUnusedDisabled,
+  onHideUnusedChange,
+  presetCatalog,
+  presetLoading,
+  presetSaving,
+  presetError,
+  onLoadPreset,
+  onSavePreset,
+}: {
   device: DeviceInfo;
   node: string;
   remoteEnabled: boolean;
@@ -15,6 +29,12 @@ export function SettingsTab({ device, node, remoteEnabled, websocketsEnabled, hi
   hideUnused: boolean;
   hideUnusedDisabled: boolean;
   onHideUnusedChange: (enabled: boolean) => void;
+  presetCatalog: PresetCatalog | null;
+  presetLoading: boolean;
+  presetSaving: boolean;
+  presetError: string;
+  onLoadPreset: (name: string, builtin: boolean) => void;
+  onSavePreset: (name: string, overwrite: boolean) => Promise<void>;
 }) {
   const { matrix, mixer, mixerLoaded, mixerError } = useMatrixStore();
   const routerState = useRouterState();
@@ -22,6 +42,9 @@ export function SettingsTab({ device, node, remoteEnabled, websocketsEnabled, hi
   const [selectedBus, setSelectedBus] = useState(0);
   const [remoteLink, setRemoteLink] = useState<{ bus: number; url: string } | null>(null);
   const [remoteError, setRemoteError] = useState("");
+  const [selectedPreset, setSelectedPreset] = useState("");
+  const [presetName, setPresetName] = useState("");
+  const [confirmPresetName, setConfirmPresetName] = useState<string | null>(null);
   const activeRouter = routerState?.node === node ? routerState : null;
   const allBuses = mixerLoaded && matrix?.node === node && mixer ? mixerBusTabs(mixer.buses) : [];
   const buses = hideUnused && activeRouter && mixer
@@ -35,6 +58,12 @@ export function SettingsTab({ device, node, remoteEnabled, websocketsEnabled, hi
   useEffect(() => {
     if (!sections.includes(section)) setSection("Device");
   }, [section, websocketsEnabled]);
+
+  useEffect(() => {
+    if (selectedPreset && !presetCatalog?.user_presets.includes(selectedPreset)) {
+      setSelectedPreset("");
+    }
+  }, [presetCatalog, selectedPreset]);
 
   useEffect(() => {
     setRemoteLink(null);
@@ -102,7 +131,60 @@ export function SettingsTab({ device, node, remoteEnabled, websocketsEnabled, hi
         {section === "Preset" && (
           <section aria-label="Preset settings">
             <h2>Preset</h2>
-            <p>Preset management is not available yet.</p>
+            <p>Presets for {presetCatalog?.sample_rate ? `${presetCatalog.sample_rate} Hz` : "the current sample rate"} are stored separately for this device.</p>
+            {presetLoading && <p role="status">Loading presets…</p>}
+            {presetError && <p className="device-settings-error" role="alert">{presetError}</p>}
+            <div className="preset-controls">
+              <fieldset className="preset-builtins">
+                <legend>Built-in presets</legend>
+                {(presetCatalog?.builtin_presets ?? []).map((name) => (
+                  <button type="button" key={name} disabled={presetLoading || presetSaving}
+                    onClick={() => onLoadPreset(name, true)}>{name}</button>
+                ))}
+              </fieldset>
+              <div className="preset-user-load">
+                <label className="settings-select">
+                  <span>User presets</span>
+                  <select value={selectedPreset} disabled={presetLoading || presetSaving || !presetCatalog?.user_presets.length}
+                    onChange={(event) => setSelectedPreset(event.currentTarget.value)}>
+                    <option value="">Select a preset</option>
+                    {(presetCatalog?.user_presets ?? []).map((name) => <option key={name} value={name}>{name}</option>)}
+                  </select>
+                </label>
+                <button type="button" disabled={!selectedPreset || presetLoading || presetSaving}
+                  onClick={() => onLoadPreset(selectedPreset, false)}>Load</button>
+              </div>
+              <form className="preset-user-save" onSubmit={(event) => {
+                event.preventDefault();
+                const name = presetName.trim();
+                if (!name || presetLoading || presetSaving) return;
+                if (presetCatalog?.user_presets.includes(name)) setConfirmPresetName(name);
+                else void onSavePreset(name, false);
+              }}>
+                <label>
+                  <span>Preset name</span>
+                  <input value={presetName} maxLength={80} disabled={presetLoading || presetSaving}
+                    onChange={(event) => setPresetName(event.currentTarget.value)} />
+                </label>
+                <button type="submit" disabled={!presetName.trim() || presetLoading || presetSaving}>Save</button>
+              </form>
+            </div>
+            {confirmPresetName !== null && (
+              <div className="preset-confirm-backdrop">
+                <section className="preset-confirm" role="alertdialog" aria-modal="true" aria-labelledby="preset-confirm-title">
+                  <h3 id="preset-confirm-title">Preset already exists</h3>
+                  <p>Overwrite “{confirmPresetName}”?</p>
+                  <div>
+                    <button type="button" disabled={presetSaving} onClick={() => setConfirmPresetName(null)}>Cancel</button>
+                    <button type="button" disabled={presetSaving} onClick={() => {
+                      const name = confirmPresetName;
+                      setConfirmPresetName(null);
+                      void onSavePreset(name, true);
+                    }}>Save</button>
+                  </div>
+                </section>
+              </div>
+            )}
           </section>
         )}
         {section === "Web" && websocketsEnabled && (
