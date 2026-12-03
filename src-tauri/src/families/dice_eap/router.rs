@@ -623,6 +623,9 @@ fn update_router_for<P: RouterProtocol>(
 }
 
 fn source_label<P: Tcd22xxSpecification>(block: SrcBlk, streams: &CurrentStreamFormatParams) -> String {
+	if let Some(label) = optical_source_label::<P>(block) {
+		return label;
+	}
 	match block.id {
 		SrcBlkId::Avs0 | SrcBlkId::Avs1 => {
 			let stream_index = usize::from(block.id == SrcBlkId::Avs1);
@@ -636,6 +639,9 @@ fn destination_label<P: Tcd22xxSpecification>(
 	block: DstBlk,
 	streams: &CurrentStreamFormatParams,
 ) -> String {
+	if let Some(label) = optical_destination_label::<P>(block) {
+		return label;
+	}
 	match block.id {
 		DstBlkId::Avs0 | DstBlkId::Avs1 => {
 			let stream_index = usize::from(block.id == DstBlkId::Avs1);
@@ -643,6 +649,42 @@ fn destination_label<P: Tcd22xxSpecification>(
 		}
 		_ => crate::families::dice_eap::matrix::destination_block_label::<P>(block),
 	}
+}
+
+fn optical_source_label<P: Tcd22xxSpecification>(block: SrcBlk) -> Option<String> {
+	if block.id != SrcBlkId::Adat {
+		return None;
+	}
+	let ports: Vec<_> = P::INPUTS.iter().filter(|port| port.id == SrcBlkId::Adat).collect();
+	if ports.len() < 2 {
+		return None;
+	}
+	let (index, port) = ports.iter().enumerate().find(|(_, port)| {
+		block.ch >= port.offset && block.ch < port.offset + port.count
+	})?;
+	Some(format!(
+		"ADAT {} In {}",
+		char::from(b'A' + u8::try_from(index).ok()?),
+		block.ch - port.offset + 1
+	))
+}
+
+fn optical_destination_label<P: Tcd22xxSpecification>(block: DstBlk) -> Option<String> {
+	if block.id != DstBlkId::Adat {
+		return None;
+	}
+	let ports: Vec<_> = P::OUTPUTS.iter().filter(|port| port.id == DstBlkId::Adat).collect();
+	if ports.len() < 2 {
+		return None;
+	}
+	let (index, port) = ports.iter().enumerate().find(|(_, port)| {
+		block.ch >= port.offset && block.ch < port.offset + port.count
+	})?;
+	Some(format!(
+		"ADAT {} Out {}",
+		char::from(b'A' + u8::try_from(index).ok()?),
+		block.ch - port.offset + 1
+	))
 }
 
 fn matrix_output_label<P: Tcd22xxSpecification>(source: SrcBlk, routes: &RouterParams, streams: &CurrentStreamFormatParams) -> String {
@@ -749,6 +791,7 @@ fn destination_group(id: DstBlkId) -> &'static str {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use firewire_dice_protocols::focusrite::liquids56::LiquidS56Protocol;
 
 	#[test]
 	fn built_in_presets_route_ordered_ports_and_keep_every_other_destination_muted() {
@@ -838,6 +881,15 @@ mod tests {
 		assert_eq!(source_label::<SPro40Protocol>(SrcBlk { id: SrcBlkId::Avs1, ch: 7 }, &streams), "DAW 20");
 		assert_eq!(destination_label::<SPro40Protocol>(DstBlk { id: DstBlkId::Avs1, ch: 0 }, &streams), "DAW 11");
 		assert_eq!(destination_label::<SPro40Protocol>(DstBlk { id: DstBlkId::Avs1, ch: 7 }, &streams), "DAW 18");
+	}
+
+	#[test]
+	fn liquid_saffire_adat_ports_have_distinct_a_and_b_labels() {
+		assert_eq!(source_label::<LiquidS56Protocol>(SrcBlk { id: SrcBlkId::Adat, ch: 0 }, &CurrentStreamFormatParams::default()), "ADAT A In 1");
+		assert_eq!(source_label::<LiquidS56Protocol>(SrcBlk { id: SrcBlkId::Adat, ch: 8 }, &CurrentStreamFormatParams::default()), "ADAT B In 1");
+		assert_eq!(destination_label::<LiquidS56Protocol>(DstBlk { id: DstBlkId::Adat, ch: 0 }, &CurrentStreamFormatParams::default()), "ADAT A Out 1");
+		assert_eq!(destination_label::<LiquidS56Protocol>(DstBlk { id: DstBlkId::Adat, ch: 8 }, &CurrentStreamFormatParams::default()), "ADAT B Out 1");
+		assert_eq!(source_label::<SPro40Protocol>(SrcBlk { id: SrcBlkId::Adat, ch: 0 }, &CurrentStreamFormatParams::default()), "ADAT In 1");
 	}
 
 	#[test]
