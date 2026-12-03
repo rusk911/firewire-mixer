@@ -301,8 +301,6 @@ textarea,
   cursor: default;
 }
 
-.workspace-tabs-actions kbd { margin-left: 5px; color: var(--muted); font-size: 9px; }
-
 .workspace-content {
   position: relative;
   min-width: 0;
