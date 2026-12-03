@@ -19,6 +19,7 @@ const PORT: u16 = 17890;
 pub struct RemoteChannel {
     pub index: usize,
     pub name: String,
+    pub connected: bool,
     pub fader_db: Option<f32>,
     pub peaks_db: Vec<Option<f32>>,
     pub pan: f32,
@@ -32,6 +33,8 @@ pub struct RemoteBus {
     pub name: String,
     pub stereo: bool,
     pub selectable: bool,
+    pub has_destination: bool,
+    pub hide_unused: bool,
     pub master_db: Option<f32>,
     pub master_peaks_db: Vec<Option<f32>>,
     pub channels: Vec<RemoteChannel>,
@@ -41,6 +44,7 @@ pub struct RemoteBus {
 struct BusTab {
     index: usize,
     name: String,
+    has_destination: bool,
 }
 
 #[derive(Clone)]
@@ -182,7 +186,7 @@ fn snapshot(shared: &Shared, guid: &str, bus: usize) -> Result<(String, RemoteBu
     let device = devices.get(guid).ok_or("Device window is not open")?;
     let state = device.buses.get(bus).filter(|state| state.selectable).ok_or("Mixer bus is not available")?;
     let tabs = device.buses.iter().enumerate().filter(|(_, entry)| entry.selectable)
-        .map(|(index, entry)| BusTab { index, name: entry.name.clone() }).collect();
+        .map(|(index, entry)| BusTab { index, name: entry.name.clone(), has_destination: entry.has_destination }).collect();
     Ok((device.node.clone(), state.clone(), tabs))
 }
 
@@ -300,8 +304,10 @@ mod tests {
     fn bus(name: &str) -> RemoteBus {
         RemoteBus {
             name: name.to_owned(), stereo: true, selectable: true, master_db: Some(0.0), master_peaks_db: vec![Some(-8.0), None],
+            has_destination: true, hide_unused: false,
             channels: vec![RemoteChannel {
                 index: 0, name: "Input".to_owned(), fader_db: Some(-12.0), peaks_db: vec![Some(-20.0)],
+                connected: true,
                 pan: 0.0, muted: false, solo: false, pfm: false,
             }],
         }
@@ -338,10 +344,13 @@ mod tests {
             .expect("snapshot").expect("websocket").into_text().expect("text");
         let first: serde_json::Value = serde_json::from_str(&first).expect("json");
         assert_eq!(first["state"]["name"], "Second");
+        assert_eq!(first["state"]["hide_unused"], false);
+        assert_eq!(first["state"]["channels"][0]["connected"], true);
         assert_eq!(first["state"]["channels"][0]["peaks_db"][0], -20.0);
         assert_eq!(first["state"]["master_peaks_db"][0], -8.0);
         assert!(first["state"]["master_peaks_db"][1].is_null());
         assert_eq!(first["tabs"].as_array().expect("tabs").len(), 2);
+        assert_eq!(first["tabs"][0]["has_destination"], true);
         let (mut other, _) = tokio_tungstenite::connect_async(format!("ws://{address}/ws/device-guid/0"))
             .await.expect("connect second client");
         let initial_other = timeout(Duration::from_secs(2), other.next()).await.expect("snapshot timeout")

@@ -120,6 +120,7 @@
     let structure = "";
     let tabStructure = "";
     let latestState = null;
+    let pageHideUnused = null;
     let controls = new Map();
     const dragging = new Set();
     function send(action) {
@@ -136,7 +137,7 @@
       });
       input.addEventListener("lostpointercapture", () => {
         dragging.delete(input);
-        if (latestState) render(latestState);
+        if (latestState) render(latestState, pageHideUnused);
       });
       input.addEventListener("input", () => action(Number(input.value)));
       return input;
@@ -260,24 +261,25 @@
         if (pointer?.id !== event.pointerId) return;
         pointer = null;
         dragging.delete(fader);
-        if (latestState) render(latestState);
+        if (latestState) render(latestState, pageHideUnused);
       });
       fader.addEventListener("input", () => { if (!pointer) changeFader(Number(fader.value)); });
       rail.append(fader); area.append(rail, meters); element.append(area, output, actions);
       container.append(element);
       return strip;
     }
-    function render(state) {
+    function render(state, hideUnused) {
       latestState = state;
       document.getElementById("title").textContent = state.name;
-      const key = JSON.stringify([state.stereo, state.channels.map((channel) => channel.index)]);
+      const channelsToShow = hideUnused ? state.channels.filter((channel) => channel.connected) : state.channels;
+      const key = JSON.stringify([state.stereo, channelsToShow.map((channel) => channel.index)]);
       if (key !== structure) {
         structure = key; mixer.replaceChildren(); controls = new Map();
         const channels = document.createElement("div"); channels.className = "channels"; mixer.append(channels);
-        for (const channel of state.channels) controls.set(channel.index, makeStrip(channel, state.stereo, false, channels));
+        for (const channel of channelsToShow) controls.set(channel.index, makeStrip(channel, state.stereo, false, channels));
         controls.set("master", makeStrip({}, false, true, mixer));
       }
-      for (const channel of state.channels) {
+      for (const channel of channelsToShow) {
         const strip = controls.get(channel.index);
         strip.name.textContent = channel.name;
         updateMeters(strip, channel.peaks_db);
@@ -293,12 +295,13 @@
       updateMeters(master, state.master_peaks_db);
       if (!dragging.has(master.fader)) { master.fader.value = state.master_db ?? -60; updateFader(master, state.master_db); }
     }
-    function renderTabs(entries) {
-      const key = JSON.stringify([bus, entries]);
+    function renderTabs(entries, hideUnused) {
+      const tabsToShow = hideUnused ? entries.filter((entry) => entry.has_destination) : entries;
+      const key = JSON.stringify([bus, tabsToShow]);
       if (key === tabStructure) return;
       tabStructure = key;
       tabs.replaceChildren();
-      for (const entry of entries) {
+      for (const entry of tabsToShow) {
         const button = document.createElement("button");
         button.type = "button";
         button.textContent = entry.name;
@@ -328,7 +331,11 @@
         if (current !== generation) return;
         const message = JSON.parse(data);
         if (message.error) { status.textContent = message.error; status.dataset.connected = "false"; }
-        if (message.state) { status.textContent = "Connected"; status.dataset.connected = "true"; renderTabs(message.tabs); render(message.state); }
+        if (message.state) {
+          if (pageHideUnused === null) pageHideUnused = message.state.hide_unused === true;
+          status.textContent = "Connected"; status.dataset.connected = "true";
+          renderTabs(message.tabs, pageHideUnused); render(message.state, pageHideUnused);
+        }
       };
       connection.onclose = () => {
         if (current !== generation) return;

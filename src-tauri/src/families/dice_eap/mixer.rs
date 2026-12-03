@@ -53,6 +53,24 @@ pub struct MixerSessions {
 }
 
 impl MixerSessions {
+	pub fn set_hide_unused(
+		&self,
+		node: &str,
+		store: &MatrixStore,
+		status: &RestoreStatus,
+		mixer: MixerState,
+		hide_unused: bool,
+	) -> Result<(), String> {
+		status.check(node)?;
+		let _guard = self.save_lock.lock().map_err(|_| "Mixer save lock poisoned".to_owned())?;
+		let mut snapshot = match read_configuration(node)? {
+			Some(snapshot) => snapshot,
+			None => capture_configuration(node, store, mixer)?,
+		};
+		snapshot.hide_unused = hide_unused;
+		save_snapshot(&config_directory()?, &snapshot)
+	}
+
 	pub fn save_monitor(&self, node: &str, store: &MatrixStore, status: &RestoreStatus, monitor: &MonitorSessions) -> Result<(), String> {
 		status.check(node)?;
 		let _guard = self.save_lock.lock().map_err(|_| "Mixer save lock poisoned".to_owned())?;
@@ -210,6 +228,8 @@ pub struct DeviceSnapshot {
 	pub matrix: Vec<Vec<u16>>,
 	pub routes: Vec<SavedRoute>,
 	pub mixer: MixerState,
+	#[serde(default)]
+	pub hide_unused: bool,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub monitor: Option<SavedMonitor>,
 }
@@ -330,6 +350,7 @@ pub fn capture_configuration(node: &str, store: &MatrixStore, mixer: MixerState)
 		matrix: store.raw_coefficients(node)?,
 		routes: router::raw_routes(node)?,
 		mixer,
+		hide_unused: false,
 		monitor: None,
 	};
 	snapshot.validate(&snapshot.guid, vendor_id, model_id)?;
@@ -342,6 +363,7 @@ pub fn save_configuration(node: &str, store: &MatrixStore, mixer: MixerState) ->
 	if let Some(old) = old {
 		old.validate(&snapshot.guid, snapshot.vendor_id, snapshot.model_id)?;
 		snapshot.monitor = old.monitor;
+		snapshot.hide_unused = old.hide_unused;
 	}
 	save_snapshot(&config_directory()?, &snapshot)
 }
@@ -441,6 +463,7 @@ mod tests {
 				source: SavedSource { block: SavedSourceBlock::Mute, channel: 0 },
 				destination: SavedDestination { block: SavedDestinationBlock::MixerTx0, channel: 0 },
 			}],
+			hide_unused: false,
 			mixer: MixerState { buses: vec![MixerBus {
 				label: None, stereo: false, master_db: Some(0.0),
 				channels: vec![MixerChannel {
@@ -522,11 +545,21 @@ mod tests {
 	#[test]
 	fn snapshot_round_trips_without_losing_raw_coefficients() {
 		let directory = std::env::temp_dir().join(format!("firemix-test-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos()));
-		let saved = snapshot();
+		let mut saved = snapshot();
+		saved.hide_unused = true;
 		assert_eq!(load_snapshot(&directory, &saved.guid).expect("missing file"), None);
 		save_snapshot(&directory, &saved).expect("save snapshot");
 		assert_eq!(load_snapshot(&directory, &saved.guid).expect("load snapshot"), Some(saved));
 		fs::remove_dir_all(directory).expect("remove test directory");
+	}
+
+	#[test]
+	fn legacy_snapshot_defaults_hide_unused_to_false() {
+		let saved = snapshot();
+		let mut value = serde_json::to_value(saved).expect("serialize snapshot");
+		value.as_object_mut().expect("snapshot object").remove("hide_unused");
+		let loaded: DeviceSnapshot = serde_json::from_value(value).expect("load legacy snapshot");
+		assert!(!loaded.hide_unused);
 	}
 
 	#[test]

@@ -43,7 +43,8 @@ npm run tauri:dev
 ## DICE Configuration
 
 For DICE EAP devices, FireMix stores the mixer, matrix, router, nickname, clock
-source, and sample rate in `~/.config/firemix/<device_guid>.json` (or under
+source, sample rate, and mixer display preferences (including **Hide unused**)
+in `~/.config/firemix/<device_guid>.json` (or under
 `$XDG_CONFIG_HOME/firemix` when configured). On startup or reconnection, a saved
 configuration is applied to the matching device, overwriting its current settings.
 Invalid or mismatched snapshots are rejected; a hardware error during restore can

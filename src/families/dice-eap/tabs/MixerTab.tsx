@@ -2,8 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import type { DeviceInfo, RouterPort, RouterState } from "../../../types";
-import { channelPeak, masterPeaks, mixerBusTabs } from "../mixerMath";
-import { matrixStore, useMatrixStore } from "../matrixStore";
+import { channelPeak, masterPeaks, mixerBusHasDestination, mixerBusTabs, mixerInputIsConnected } from "../mixerMath";
+import { matrixStore, useMatrixStore, useRouterState } from "../matrixStore";
 
 const MIN_DB = -60;
 
@@ -328,9 +328,12 @@ function SourceSelector({ node, router, col, stereo, label, onError }: {
   );
 }
 
-export function MixerTab({ active, device, node }: { active: boolean; device: DeviceInfo; node: string }) {
+export function MixerTab({ active, device, node, hideUnused = false }: {
+  active: boolean; device: DeviceInfo; node: string; hideUnused?: boolean;
+}) {
   useSyncExternalStore(matrixStore.subscribeMeters, matrixStore.getMeterRevision, matrixStore.getMeterRevision);
-  const { matrix, mixer, mixerLoaded, mixerError, routerState } = useMatrixStore();
+  const { matrix, mixer, mixerLoaded, mixerError } = useMatrixStore();
+  const routerState = useRouterState();
   const [selectedRow, setSelectedRow] = useState(0);
   const [routeError, setRouteError] = useState("");
   const [editingBus, setEditingBus] = useState<number | null>(null);
@@ -353,11 +356,25 @@ export function MixerTab({ active, device, node }: { active: boolean; device: De
       {mixerError ? <><strong>Mixer unavailable</strong><span>{mixerError}</span></> : "Reading mixer configuration…"}
     </div>;
   }
-  const row = selectedRow < mixer.buses.length ? selectedRow : 0;
+  const allTabs = mixerBusTabs(mixer.buses);
+  const tabs = hideUnused && router
+    ? allTabs.filter((tab) => mixerBusHasDestination(router, mixer, tab.index))
+    : allTabs;
+  const selectedTab = tabs.find((tab) => tab.index === selectedRow) ?? tabs[0];
+  if (!selectedTab) {
+    return (
+      <section className="mixer-tab" aria-label={`${device.name} mixer`}>
+        <div className="mixer-empty" role="status">
+          {hideUnused && router ? "No mixer buses have destination ports assigned." : "No mixer buses are available."}
+        </div>
+      </section>
+    );
+  }
+  const row = selectedTab.index;
   const bus = mixer.buses[row];
+  if (!bus) return null;
   const stereo = bus.stereo && !!mixer.buses[row + 1];
   const sourceNames = matrix.column_labels;
-  const tabs = mixerBusTabs(mixer.buses);
   const masterLevels = masterPeaks(bus, row, stereo, router, matrixStore.getDestinationPeak);
 
   return (
@@ -381,6 +398,7 @@ export function MixerTab({ active, device, node }: { active: boolean; device: De
           {bus.channels.map((channel, col) => {
             if (col > 0 && bus.channels[col - 1].stereo) return null;
             const linked = channel.stereo && !!bus.channels[col + 1];
+            if (hideUnused && router && !mixerInputIsConnected(router, col, linked)) return null;
             const sourceLabel = linked ? `${sourceNames[col]} / ${sourceNames[col + 1]}` : sourceNames[col];
             const levels = (linked ? [col, col + 1] : [col]).map((input, idx) => {
               const targetRow = stereo && linked && idx === 1 ? row + 1 : row;

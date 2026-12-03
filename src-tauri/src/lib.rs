@@ -23,6 +23,8 @@ pub fn register_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri
         commands::get_router_routes,
         commands::set_route,
         commands::get_saved_mixer_state,
+        commands::get_device_preferences,
+        commands::set_device_hide_unused,
         commands::save_mixer_configuration,
         commands::stage_mixer_configuration,
         commands::discard_mixer_configuration,
