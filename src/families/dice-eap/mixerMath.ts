@@ -15,6 +15,33 @@ export function mixerBusTabs(buses: MixerBus[]): { index: number; label: string 
   });
 }
 
+export function mixerHasRouting(router: RouterState): boolean {
+  const outputIds = new Set(router.matrix_output_port_ids);
+  return router.matrix_input_port_ids.some((inputId) =>
+    router.destinations.some((destination) => destination.port.id === inputId && destination.source_id !== null),
+  ) || router.destinations.some((destination) =>
+    destination.source_id !== null && outputIds.has(destination.source_id),
+  );
+}
+
+export function mixerInputIsConnected(router: RouterState, col: number, stereo: boolean): boolean {
+  const inputIds = [router.matrix_input_port_ids[col], ...(stereo ? [router.matrix_input_port_ids[col + 1]] : [])];
+  return inputIds.some((inputId) =>
+    inputId !== undefined
+    && router.destinations.some((destination) => destination.port.id === inputId && destination.source_id !== null),
+  );
+}
+
+export function mixerBusHasDestination(router: RouterState, mixer: MixerState, row: number): boolean {
+  const bus = mixer.buses[row];
+  if (!bus || (row > 0 && mixer.buses[row - 1].stereo)) return false;
+  const outputIds = [router.matrix_output_port_ids[row]];
+  if (bus.stereo && mixer.buses[row + 1]) outputIds.push(router.matrix_output_port_ids[row + 1]);
+  return outputIds.some((outputId) =>
+    outputId !== undefined && router.destinations.some((destination) => destination.source_id === outputId),
+  );
+}
+
 export function panGain(pan: number, side: "left" | "right"): Gain {
   const position = Math.max(-1, Math.min(1, pan));
   const amplitude = side === "left" ? (1 - position) / 2 : (1 + position) / 2;

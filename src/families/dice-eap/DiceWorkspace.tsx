@@ -10,7 +10,8 @@ import { MonitorTab } from "./tabs/MonitorTab";
 import { RouterTab } from "./tabs/RouterTab";
 import { SettingsTab } from "./tabs/SettingsTab";
 import type { MatrixState, MeterUpdate, WorkspaceProps } from "../../types";
-import { matrixStore, useMatrixStore } from "./matrixStore";
+import { matrixStore, useMatrixStore, useRouterState } from "./matrixStore";
+import { mixerHasRouting } from "./mixerMath";
 import { useRemoteBuses } from "./remoteBuses";
 
 type Tab = "Mixer" | "Monitor" | "Matrix" | "Router" | "Settings";
@@ -30,20 +31,37 @@ export function DiceWorkspace({
   onSampleRateChange,
 }: WorkspaceProps) {
   const { mixer, mixerLoaded } = useMatrixStore();
+  const routerState = useRouterState();
   const [activeTab, setActiveTab] = useState<Tab>("Mixer");
   const [error, setError] = useState("");
-  const remoteEnabled = useRemoteBuses(device, setError);
+  const [settingsError, setSettingsError] = useState("");
+  const [devicePreferencesError, setDevicePreferencesError] = useState("");
+  const [websocketsEnabled, setWebsocketsEnabled] = useState(false);
+  const [hideUnused, setHideUnused] = useState(false);
+  const [hideUnusedLoaded, setHideUnusedLoaded] = useState(false);
+  const [hideUnusedSaving, setHideUnusedSaving] = useState(false);
+  const remoteEnabled = useRemoteBuses(device, setError, hideUnusedLoaded ? hideUnused : null);
   const [meterError, setMeterError] = useState("");
   const [meterListenerNode, setMeterListenerNode] = useState<string | null>(null);
   const meterCommands = useRef<Promise<void>>(Promise.resolve());
   const windowPreferencesInitialized = useRef<string | null>(null);
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
+  const router = routerState?.node === node ? routerState : null;
+  const mixerConnected = router ? mixerHasRouting(router) : null;
   const metersActive = remoteEnabled || activeTab === "Mixer" || activeTab === "Monitor" || activeTab === "Matrix" || activeTab === "Router";
   const tabs = useMemo<Tab[]>(
-    () => device.monitor_available ? ["Mixer", "Monitor", "Matrix", "Router", "Settings"] : ["Mixer", "Matrix", "Router", "Settings"],
-    [device.monitor_available],
+    () => [
+      ...(mixerConnected === false ? [] : ["Mixer" as const]),
+      ...(device.monitor_available ? ["Monitor" as const] : []),
+      ...(mixerConnected === false ? [] : ["Matrix" as const]),
+      "Router",
+      "Settings",
+    ],
+    [device.monitor_available, mixerConnected],
   );
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
   const channelWidths = mixer?.buses[0]?.channels.reduce((width, channel, index, channels) => {
     if (index > 0 && channels[index - 1].stereo) return width;
     return width + (channel.stereo && channels[index + 1] ? 110 : 82);
@@ -51,6 +69,53 @@ export function DiceWorkspace({
   const initialWidth = Math.max(744, channelWidths + 140);
   const initialWidthRef = useRef(initialWidth);
   initialWidthRef.current = initialWidth;
+
+  useEffect(() => {
+    let disposed = false;
+    invoke<{ hide_unused: boolean }>("get_device_preferences", { node }).then(
+      (preferences) => {
+        if (!disposed) {
+          setHideUnused(preferences.hide_unused);
+          setHideUnusedLoaded(true);
+          setDevicePreferencesError("");
+        }
+      },
+      (reason: unknown) => {
+        if (!disposed) setDevicePreferencesError(reason instanceof Error ? reason.message : String(reason));
+      },
+    );
+    return () => { disposed = true; };
+  }, [node]);
+
+  useEffect(() => {
+    let disposed = false;
+    let refreshing = false;
+    async function refreshSettings() {
+      if (refreshing) return;
+      refreshing = true;
+      try {
+        const settings = await invoke<{ websockets_enabled: boolean }>("get_app_settings");
+        if (!disposed) {
+          setWebsocketsEnabled(settings.websockets_enabled);
+          setSettingsError("");
+        }
+      } catch (reason) {
+        if (!disposed) setSettingsError(reason instanceof Error ? reason.message : String(reason));
+      } finally {
+        refreshing = false;
+      }
+    }
+    void refreshSettings();
+    const timer = window.setInterval(() => void refreshSettings(), 3000);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!tabs.includes(activeTab)) setActiveTab("Settings");
+  }, [activeTab, tabs]);
 
   useEffect(() => {
     if (!mixerLoaded || windowPreferencesInitialized.current === node) return;
@@ -81,7 +146,7 @@ export function DiceWorkspace({
             }
           }
         }
-        if (preferences && tabs.includes(preferences.tab)) {
+        if (preferences && tabsRef.current.includes(preferences.tab)) {
           setActiveTab(preferences.tab);
         } else if (preferences) {
           preferences.tab = "Mixer";
@@ -96,7 +161,7 @@ export function DiceWorkspace({
         if (disposed) return;
         windowPreferencesInitialized.current = node;
 
-        const initialTab = preferences && tabs.includes(preferences.tab) ? preferences.tab : "Mixer";
+        const initialTab = preferences && tabsRef.current.includes(preferences.tab) ? preferences.tab : "Mixer";
         const preferencesToSave: WindowPreferences = {
           width: preferences?.width ?? width,
           height: preferences?.height ?? height,
@@ -140,7 +205,7 @@ export function DiceWorkspace({
       }
       unlisten.forEach((stop) => stop());
     };
-  }, [mixerLoaded, node, tabs]);
+  }, [mixerLoaded, node]);
 
   useEffect(() => {
     if (windowPreferencesInitialized.current !== node) return;
@@ -223,6 +288,24 @@ export function DiceWorkspace({
     }
   }
 
+  async function updateHideUnused(enabled: boolean) {
+    if (!mixer || !hideUnusedLoaded || hideUnusedSaving) return;
+    setHideUnusedSaving(true);
+    try {
+      const preferences = await invoke<{ hide_unused: boolean }>("set_device_hide_unused", {
+        node,
+        mixerState: mixer,
+        hideUnused: enabled,
+      });
+      setHideUnused(preferences.hide_unused);
+      setDevicePreferencesError("");
+    } catch (reason) {
+      setDevicePreferencesError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setHideUnusedSaving(false);
+    }
+  }
+
   if (!globalState) {
     return <main className="launch-state">Reading DICE Global Section…</main>;
   }
@@ -253,12 +336,14 @@ export function DiceWorkspace({
       <main className="workspace-content">
         {globalStateError && <div className="workspace-error" role="alert">Device status refresh: {globalStateError}</div>}
         {error && <div className="workspace-error" role="alert">{error}</div>}
+        {settingsError && <div className="workspace-error" role="alert">Application settings: {settingsError}</div>}
+        {devicePreferencesError && <div className="workspace-error" role="alert">Device preferences: {devicePreferencesError}</div>}
         {!error && metersActive && meterError && (
           <div className="workspace-error" role="alert">Meter polling: {meterError}</div>
         )}
         {activeTab === "Mixer" && (
           <div className="workspace-pane">
-            <MixerTab active device={device} node={node} />
+            <MixerTab active device={device} node={node} hideUnused={hideUnused} />
           </div>
         )}
         {device.monitor_available && (
@@ -278,7 +363,10 @@ export function DiceWorkspace({
         )}
         {activeTab === "Settings" && (
           <div className="workspace-pane">
-            <SettingsTab device={device} node={node} remoteEnabled={remoteEnabled} />
+            <SettingsTab device={device} node={node} remoteEnabled={remoteEnabled}
+              websocketsEnabled={websocketsEnabled && mixerConnected !== false}
+              hideUnused={hideUnused} hideUnusedDisabled={!hideUnusedLoaded || hideUnusedSaving}
+              onHideUnusedChange={(enabled) => void updateHideUnused(enabled)} />
           </div>
         )}
       </main>

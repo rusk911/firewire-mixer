@@ -19,6 +19,7 @@ const destinationRouteValues = new Map<string, string | null>();
 const destinationRouteListeners = new Map<string, Set<() => void>>();
 const routerRouteCountListeners = new Set<() => void>();
 let routerRouteCount = 0;
+let routerRevision = 0;
 const inputPeakValues = new Map<number, number | null>();
 const destinationPeakValues = new Map<string, number | null>();
 const destinationSignalValues = new Map<string, boolean>();
@@ -43,6 +44,10 @@ function subscribeTo<K>(subscriptions: Map<K, Set<() => void>>, key: K, listener
 
 function notify<K>(subscriptions: Map<K, Set<() => void>>, key: K) {
   subscriptions.get(key)?.forEach((listener) => listener());
+}
+function notifyRouterState() {
+  routerRevision += 1;
+  routerStateListeners.forEach((listener) => listener());
 }
 const portLabels = new Map<string, { rows: string[]; columns: string[] }>();
 const MIN_PEAK_UI_INTERVAL_MS = 100;
@@ -190,6 +195,10 @@ export const matrixStore = {
 
   getRouterState(): RouterState | null {
     return snapshot.routerState;
+  },
+
+  getRouterRevision(): number {
+    return routerRevision;
   },
 
   subscribeRouterState(listener: () => void): () => void {
@@ -398,7 +407,10 @@ export const matrixStore = {
       notify(destinationRouteListeners, route.destination_id);
       routeCountChanged = true;
     }
-    if (routeCountChanged) routerRouteCountListeners.forEach((listener) => listener());
+    if (routeCountChanged) {
+      routerRouteCountListeners.forEach((listener) => listener());
+      notifyRouterState();
+    }
     return false;
   },
 
@@ -466,11 +478,12 @@ export const matrixStore = {
       routerState.destinations.forEach((destination, index) => {
         previous.destinations[index].source_id = destination.source_id;
       });
+      if (routeCountChanged) notifyRouterState();
       return;
     }
 
     publish({ ...snapshot, matrix, routerState });
-    routerStateListeners.forEach((listener) => listener());
+    notifyRouterState();
   },
 
   setMeters(node: string, inputPeaks: (number | null)[], destinationPeaks: DestinationPeak[], force = false): void {
@@ -524,4 +537,13 @@ export const matrixStore = {
 
 export function useMatrixStore(): MatrixSnapshot {
   return useSyncExternalStore(matrixStore.subscribe, matrixStore.getSnapshot, matrixStore.getSnapshot);
+}
+
+export function useRouterState(): RouterState | null {
+  useSyncExternalStore(
+    matrixStore.subscribeRouterState,
+    matrixStore.getRouterRevision,
+    matrixStore.getRouterRevision,
+  );
+  return matrixStore.getRouterState();
 }

@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
 import type { DeviceInfo, MixerState, RouterState } from "../../types";
 import { matrixStore } from "./matrixStore";
-import { channelPeak, masterPeaks } from "./mixerMath";
+import { channelPeak, masterPeaks, mixerBusHasDestination, mixerInputIsConnected } from "./mixerMath";
 
 type RemoteAction =
   | { type: "master"; value: number | null }
@@ -13,11 +13,13 @@ type RemoteAction =
 
 type RemoteControl = { node: string; bus: number; action: RemoteAction };
 
-function remoteBuses(mixer: MixerState, labels: string[], router: RouterState | null) {
+function remoteBuses(mixer: MixerState, labels: string[], router: RouterState | null, hideUnused: boolean) {
   return mixer.buses.map((bus, row) => ({
     name: bus.label || (bus.stereo ? `Mix Out ${row + 1}/${row + 2}` : `Mix Out ${row + 1}`),
     stereo: bus.stereo && !!mixer.buses[row + 1],
     selectable: row === 0 || !mixer.buses[row - 1].stereo,
+    has_destination: router ? mixerBusHasDestination(router, mixer, row) : true,
+    hide_unused: hideUnused,
     master_db: bus.master_db,
     master_peaks_db: masterPeaks(bus, row, bus.stereo && !!mixer.buses[row + 1], router, matrixStore.getDestinationPeak),
     channels: bus.channels.flatMap((channel, index) => {
@@ -26,6 +28,7 @@ function remoteBuses(mixer: MixerState, labels: string[], router: RouterState | 
       return [{
         index,
         name: channel.label || (linked ? `${labels[index]} / ${labels[index + 1]}` : labels[index] || `Input ${index + 1}`),
+        connected: router ? mixerInputIsConnected(router, index, linked) : true,
         fader_db: channel.fader_db,
         peaks_db: (linked ? [index, index + 1] : [index]).map((input, side) =>
           channelPeak(matrixStore.getInputPeak(input), channel, bus, index, bus.stereo && linked ? side : 0)),
@@ -38,7 +41,7 @@ function remoteBuses(mixer: MixerState, labels: string[], router: RouterState | 
   }));
 }
 
-export function useRemoteBuses(device: DeviceInfo, onError: (message: string) => void) {
+export function useRemoteBuses(device: DeviceInfo, onError: (message: string) => void, hideUnused: boolean | null) {
   const [enabled, setEnabled] = useState(false);
   useEffect(() => {
     let disposed = false;
@@ -96,10 +99,10 @@ export function useRemoteBuses(device: DeviceInfo, onError: (message: string) =>
 
     function update() {
       const snapshot = matrixStore.getSnapshot();
-      if (!ready) return;
+      if (!ready || hideUnused === null) return;
       const buses = snapshot.mixerLoaded && snapshot.mixer && snapshot.matrix?.node === device.node_path
         ? remoteBuses(snapshot.mixer, snapshot.matrix.column_labels,
-          snapshot.routerState?.node === device.node_path ? snapshot.routerState : null)
+          snapshot.routerState?.node === device.node_path ? snapshot.routerState : null, hideUnused)
         : [];
       const serialized = JSON.stringify(buses);
       if (serialized === last) return;
@@ -138,6 +141,6 @@ export function useRemoteBuses(device: DeviceInfo, onError: (message: string) =>
       unsubscribeMeters();
       stopListening?.();
     };
-  }, [device.guid, device.node_path, enabled, onError]);
+  }, [device.guid, device.node_path, enabled, hideUnused, onError]);
   return enabled;
 }

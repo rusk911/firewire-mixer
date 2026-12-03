@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { DeviceInfo, RouterDestination, RouterPort, RouterRoutesSnapshot, RouterState } from "../../../types";
-import { matrixStore } from "../matrixStore";
+import { matrixStore, useRouterState } from "../matrixStore";
 
 type PendingRoute = { destinationId: string; sourceId: string | null };
 const EMPTY_ROUTER_PORTS: RouterPort[] = [];
@@ -92,11 +92,7 @@ function RouterRouteCount({ total }: { total: number }) {
 }
 
 export function RouterTab({ active, device, node }: { active: boolean; device: DeviceInfo; node: string }) {
-  const routerState = useSyncExternalStore(
-    matrixStore.subscribeRouterState,
-    matrixStore.getRouterState,
-    matrixStore.getRouterState,
-  );
+  const routerState = useRouterState();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [pendingSelections, setPendingSelections] = useState<Record<string, string>>({});

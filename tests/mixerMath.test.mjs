@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { channelPeak, createMixerState, editMatrixGain, masterPeaks, matrixGain, mixerBusTabs, panGain, projectBus } from "../src/families/dice-eap/mixerMath.ts";
+import {
+  channelPeak,
+  createMixerState,
+  editMatrixGain,
+  masterPeaks,
+  matrixGain,
+  mixerBusHasDestination,
+  mixerBusTabs,
+  mixerHasRouting,
+  mixerInputIsConnected,
+  panGain,
+  projectBus,
+} from "../src/families/dice-eap/mixerMath.ts";
 
 function matrix(rows = 2, cols = 2) {
   return {
@@ -21,6 +33,33 @@ test("mixer bus choices include named, mono and stereo buses but not stereo part
     { index: 3, label: "Mix Out 4/5" },
   ]);
   assert.deepEqual(mixerBusTabs([]), []);
+});
+
+test("mixer routing visibility recognizes connected stereo sides and assigned bus destinations", () => {
+  const mixer = createMixerState(matrix(2, 2));
+  mixer.buses[0].stereo = true;
+  const router = {
+    matrix_input_port_ids: ["input-left", "input-right"],
+    matrix_output_port_ids: ["output-left", "output-right"],
+    destinations: [
+      { port: { id: "input-left" }, source_id: null },
+      { port: { id: "input-right" }, source_id: null },
+      { port: { id: "speaker-left" }, source_id: null },
+    ],
+  };
+
+  assert.equal(mixerHasRouting(router), false);
+  assert.equal(mixerInputIsConnected(router, 0, true), false);
+  assert.equal(mixerBusHasDestination(router, mixer, 0), false);
+
+  router.destinations[1].source_id = "physical-input";
+  assert.equal(mixerInputIsConnected(router, 0, true), true);
+  assert.equal(mixerInputIsConnected(router, 0, false), false);
+  assert.equal(mixerHasRouting(router), true);
+
+  router.destinations[2].source_id = "output-right";
+  assert.equal(mixerBusHasDestination(router, mixer, 0), true);
+  assert.equal(mixerBusHasDestination(router, mixer, 1), false);
 });
 
 test("mixer meters follow PFM, mute, solo, stereo balance and master routing", () => {

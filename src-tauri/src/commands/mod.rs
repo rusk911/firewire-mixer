@@ -13,6 +13,11 @@ pub struct SavedMixerState {
     revision: u64,
 }
 
+#[derive(serde::Serialize)]
+pub struct DevicePreferences {
+    hide_unused: bool,
+}
+
 #[tauri::command]
 pub fn list_devices() -> Result<Vec<DeviceInfo>, String> {
     discovery::list_devices()
@@ -171,6 +176,38 @@ pub async fn get_saved_mixer_state(status: State<'_, Arc<RestoreStatus>>, sessio
     })
     .await
     .map_err(|error| format!("Mixer configuration load task failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn get_device_preferences(node: String) -> Result<DevicePreferences, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let snapshot = mixer::read_configuration(&node)?;
+        Ok(DevicePreferences { hide_unused: snapshot.is_some_and(|snapshot| snapshot.hide_unused) })
+    })
+    .await
+    .map_err(|error| format!("Device preferences load task failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn set_device_hide_unused(
+    matrix_store: State<'_, Arc<MatrixStore>>,
+    status: State<'_, Arc<RestoreStatus>>,
+    sessions: State<'_, Arc<MixerSessions>>,
+    node: String,
+    mixer_state: MixerState,
+    hide_unused: bool,
+) -> Result<DevicePreferences, String> {
+    let (matrix_store, status, sessions) = (
+        matrix_store.inner().clone(),
+        status.inner().clone(),
+        sessions.inner().clone(),
+    );
+    tauri::async_runtime::spawn_blocking(move || {
+        sessions.set_hide_unused(&node, &matrix_store, &status, mixer_state, hide_unused)?;
+        Ok(DevicePreferences { hide_unused })
+    })
+    .await
+    .map_err(|error| format!("Device preferences save task failed: {error}"))?
 }
 
 #[tauri::command]

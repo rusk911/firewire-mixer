@@ -536,6 +536,16 @@ textarea,
 .device-settings h2 { font-size: calc(16px * var(--font-scale, 1)); }
 .device-settings p { max-width: 700px; color: var(--muted); font-size: calc(12px * var(--font-scale, 1)); line-height: 1.5; }
 .device-settings .device-settings-error { color: var(--danger); }
+.settings-subtabs { margin: 0 -24px; padding-inline: 24px; }
+.settings-section { padding-top: 18px; }
+.device-details { display: grid; max-width: 620px; gap: 8px; margin: 0; }
+.device-details div { display: grid; grid-template-columns: minmax(100px, 0.35fr) minmax(0, 1fr); gap: 12px; }
+.device-details dt { color: var(--muted); }
+.device-details dd { margin: 0; overflow-wrap: anywhere; }
+.settings-action { padding: 8px 12px; border: 1px solid var(--line); border-radius: 4px; background: #192622; color: var(--text); cursor: pointer; }
+.settings-action:hover, .settings-action.is-active { border-color: var(--accent); color: #f5d0ba; }
+.mixer-tab > .mixer-empty { grid-row: 1 / -1; }
+.mixer-empty { display: grid; min-height: 0; place-items: center; padding: 24px; color: var(--muted); font-size: calc(12px * var(--font-scale, 1)); }
 .remote-qr { display: grid; justify-items: start; gap: 8px; margin-top: 16px; font-size: calc(12px * var(--font-scale, 1)); }
 .remote-qr code { max-width: 100%; overflow-wrap: anywhere; user-select: text; }
 .mixer-error { position: absolute; z-index: 5; top: 40px; right: 138px; max-width: min(460px, 70%); padding: 7px 10px; border: 1px solid #72483d; background: #35251f; color: var(--danger); font-size: calc(10px * var(--font-scale, 1)); overflow-wrap: anywhere; }
