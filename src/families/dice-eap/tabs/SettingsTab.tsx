@@ -7,6 +7,13 @@ import { mixerBusHasDestination, mixerBusTabs } from "../mixerMath";
 
 type SettingsSection = "Device" | "Mixer" | "Preset" | "Web";
 
+const builtinPresetDescriptions: Record<string, string> = {
+  "Full reset": "Disconnects all router destinations and sets every matrix cell to -Inf.",
+  "AD/DA": "Disables the mixer and matrix; routes analog inputs to DAW, and DAW outputs to analog, S/PDIF, then ADAT outputs.",
+  "Monitoring": "Routes analog inputs to DAW and mixer inputs, and mixer outputs to analog, S/PDIF, then ADAT outputs. Sets the matrix to unity on its diagonal and -Inf elsewhere.",
+  "Tracking": "Routes analog inputs to DAW and ADAT outputs, and DAW outputs to analog outputs.",
+};
+
 export function SettingsTab({
   device,
   node,
@@ -138,7 +145,8 @@ export function SettingsTab({
               <fieldset className="preset-builtins">
                 <legend>Built-in presets</legend>
                 {(presetCatalog?.builtin_presets ?? []).map((name) => (
-                  <button type="button" key={name} disabled={presetLoading || presetSaving}
+                  <button type="button" key={name} title={builtinPresetDescriptions[name]}
+                    disabled={presetLoading || presetSaving}
                     onClick={() => onLoadPreset(name, true)}>{name}</button>
                 ))}
               </fieldset>

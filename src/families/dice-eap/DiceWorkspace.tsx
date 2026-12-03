@@ -439,8 +439,9 @@ export function DiceWorkspace({
         {loadedPresetForCurrentRate && (
           <div className="workspace-tabs-actions">
             <span title={loadedPresetForCurrentRate}>Preset: {loadedPresetForCurrentRate}</span>
-            <button type="button" disabled={presetSaving || presetLoading} onClick={() => void quickSaveLoadedPreset()}>
-              Save <kbd>Ctrl+S</kbd>
+            <button type="button" title="Save preset (Ctrl+S)"
+              disabled={presetSaving || presetLoading} onClick={() => void quickSaveLoadedPreset()}>
+              Save
             </button>
           </div>
         )}
