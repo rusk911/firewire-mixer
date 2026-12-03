@@ -265,6 +265,44 @@ textarea,
   content: "";
 }
 
+.workspace-tabs-actions {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 9px;
+  margin-left: auto;
+  padding-left: 12px;
+  color: #b7c4bc;
+  font-size: calc(10px * var(--font-scale, 1));
+}
+
+.workspace-tabs-actions > span {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-tabs-actions button,
+.preset-controls button {
+  min-height: 28px;
+  padding: 3px 9px;
+  border: 1px solid #506159;
+  border-radius: 3px;
+  background: #283932;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+}
+
+.workspace-tabs-actions button:disabled,
+.preset-controls button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.workspace-tabs-actions kbd { margin-left: 5px; color: var(--muted); font-size: 9px; }
+
 .workspace-content {
   position: relative;
   min-width: 0;
@@ -544,6 +582,23 @@ textarea,
 .device-details dd { margin: 0; overflow-wrap: anywhere; }
 .settings-action { padding: 8px 12px; border: 1px solid var(--line); border-radius: 4px; background: #192622; color: var(--text); cursor: pointer; }
 .settings-action:hover, .settings-action.is-active { border-color: var(--accent); color: #f5d0ba; }
+.settings-action:disabled { opacity: 0.5; cursor: default; }
+.preset-controls { display: grid; max-width: 620px; gap: 16px; }
+.preset-builtins { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; border: 1px solid var(--line); }
+.preset-builtins legend { padding: 0 6px; color: var(--muted); font-size: calc(11px * var(--font-scale, 1)); }
+.preset-user-load { display: flex; align-items: end; gap: 10px; }
+.preset-user-load .settings-select { flex: 1; }
+.preset-user-save { display: flex; align-items: end; gap: 10px; }
+.preset-user-save label { display: grid; flex: 1; gap: 5px; color: var(--muted); font-size: calc(11px * var(--font-scale, 1)); }
+.preset-user-save input { min-width: 0; height: 32px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 3px; background: #111a17; color: var(--text); }
+.preset-confirm-backdrop { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; background: #0009; }
+.preset-confirm { width: min(360px, calc(100% - 32px)); padding: 18px; border: 1px solid #52625a; border-radius: 5px; background: #172321; box-shadow: 0 12px 40px #0009; }
+.preset-confirm h3 { margin: 0 0 10px; font-size: calc(15px * var(--font-scale, 1)); }
+.preset-confirm p { margin: 0 0 18px; }
+.preset-confirm > div { display: flex; justify-content: end; gap: 8px; }
+.preset-confirm button { min-width: 72px; min-height: 32px; border: 1px solid #506159; border-radius: 3px; background: #283932; color: var(--text); cursor: pointer; }
+.preset-confirm button:last-child { border-color: var(--accent); }
+.preset-confirm button:disabled { opacity: 0.5; cursor: default; }
 .mixer-tab > .mixer-empty { grid-row: 1 / -1; }
 .mixer-empty { display: grid; min-height: 0; place-items: center; padding: 24px; color: var(--muted); font-size: calc(12px * var(--font-scale, 1)); }
 .remote-qr { display: grid; justify-items: start; gap: 8px; margin-top: 16px; font-size: calc(12px * var(--font-scale, 1)); }

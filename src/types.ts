@@ -122,6 +122,13 @@ export interface MixerState {
   buses: MixerBus[];
 }
 
+export interface PresetCatalog {
+  sample_rate: number | null;
+  loaded_preset: string | null;
+  builtin_presets: string[];
+  user_presets: string[];
+}
+
 export interface WorkspaceProps {
   device: DeviceInfo;
   node: string;

@@ -9,7 +9,7 @@ import { MatrixTab } from "./tabs/MatrixTab";
 import { MonitorTab } from "./tabs/MonitorTab";
 import { RouterTab } from "./tabs/RouterTab";
 import { SettingsTab } from "./tabs/SettingsTab";
-import type { MatrixState, MeterUpdate, WorkspaceProps } from "../../types";
+import type { MatrixState, MeterUpdate, PresetCatalog, WorkspaceProps } from "../../types";
 import { matrixStore, useMatrixStore, useRouterState } from "./matrixStore";
 import { mixerHasRouting } from "./mixerMath";
 import { useRemoteBuses } from "./remoteBuses";
@@ -40,6 +40,15 @@ export function DiceWorkspace({
   const [hideUnused, setHideUnused] = useState(false);
   const [hideUnusedLoaded, setHideUnusedLoaded] = useState(false);
   const [hideUnusedSaving, setHideUnusedSaving] = useState(false);
+  const [loadedPreset, setLoadedPreset] = useState<string | null>(null);
+  const [presetCatalog, setPresetCatalog] = useState<PresetCatalog | null>(null);
+  const [presetLoading, setPresetLoading] = useState(false);
+  const [presetSaving, setPresetSaving] = useState(false);
+  const [presetError, setPresetError] = useState("");
+  const loadedPresetForCurrentRate = globalState?.sample_rate != null
+    && presetCatalog?.sample_rate === globalState.sample_rate
+    ? loadedPreset
+    : null;
   const remoteEnabled = useRemoteBuses(device, setError, hideUnusedLoaded ? hideUnused : null);
   const [meterError, setMeterError] = useState("");
   const [meterListenerNode, setMeterListenerNode] = useState<string | null>(null);
@@ -72,10 +81,11 @@ export function DiceWorkspace({
 
   useEffect(() => {
     let disposed = false;
-    invoke<{ hide_unused: boolean }>("get_device_preferences", { node }).then(
+    invoke<{ hide_unused: boolean; loaded_preset: string | null }>("get_device_preferences", { node }).then(
       (preferences) => {
         if (!disposed) {
           setHideUnused(preferences.hide_unused);
+          setLoadedPreset(preferences.loaded_preset);
           setHideUnusedLoaded(true);
           setDevicePreferencesError("");
         }
@@ -86,6 +96,25 @@ export function DiceWorkspace({
     );
     return () => { disposed = true; };
   }, [node]);
+
+  useEffect(() => {
+    let disposed = false;
+    setPresetLoading(true);
+    invoke<PresetCatalog>("get_device_preset_catalog", { node }).then(
+      (catalog) => {
+        if (disposed) return;
+        setPresetCatalog(catalog);
+        setLoadedPreset(catalog.loaded_preset);
+        setPresetError("");
+      },
+      (reason: unknown) => {
+        if (!disposed) setPresetError(reason instanceof Error ? reason.message : String(reason));
+      },
+    ).finally(() => {
+      if (!disposed) setPresetLoading(false);
+    });
+    return () => { disposed = true; };
+  }, [node, globalState?.sample_rate]);
 
   useEffect(() => {
     let disposed = false;
@@ -306,6 +335,81 @@ export function DiceWorkspace({
     }
   }
 
+  async function refreshPresetCatalog() {
+    const catalog = await invoke<PresetCatalog>("get_device_preset_catalog", { node });
+    setPresetCatalog(catalog);
+    setLoadedPreset(catalog.loaded_preset);
+    setPresetError("");
+  }
+
+  async function savePreset(name: string, overwrite: boolean) {
+    if (!mixer || presetSaving) return;
+    setPresetSaving(true);
+    setPresetError("");
+    try {
+      await matrixStore.flush();
+      await invoke<string>("save_device_preset", {
+        node,
+        mixerState: matrixStore.getSnapshot().mixer ?? mixer,
+        name,
+        overwrite,
+      });
+      await refreshPresetCatalog();
+    } catch (reason) {
+      setPresetError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setPresetSaving(false);
+    }
+  }
+
+  async function loadPreset(name: string, builtin: boolean) {
+    if (!mixer || presetLoading) return;
+    setPresetLoading(true);
+    setPresetError("");
+    try {
+      await matrixStore.flush();
+      const loaded = await invoke<{
+        sample_rate: number | null;
+        loaded_preset: string | null;
+        hide_unused: boolean;
+        mixer: NonNullable<typeof mixer>;
+        revision: number;
+        matrix: MatrixState;
+      }>("load_device_preset", {
+        node,
+        mixerState: matrixStore.getSnapshot().mixer ?? mixer,
+        name,
+        builtin,
+      });
+      matrixStore.replaceFromPreset(loaded.matrix, loaded.mixer, loaded.revision);
+      setHideUnused(loaded.hide_unused);
+      setLoadedPreset(loaded.loaded_preset);
+      matrixStore.setRouterState(await invoke("get_router_state", { node }));
+      await refreshPresetCatalog();
+    } catch (reason) {
+      setPresetError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setPresetLoading(false);
+    }
+  }
+
+  async function quickSaveLoadedPreset() {
+    if (!loadedPresetForCurrentRate) return;
+    await savePreset(loadedPresetForCurrentRate, true);
+  }
+
+  useEffect(() => {
+    function handleShortcut(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s" || !loadedPresetForCurrentRate) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
+      event.preventDefault();
+      void quickSaveLoadedPreset();
+    }
+    window.addEventListener("keydown", handleShortcut);
+    return () => window.removeEventListener("keydown", handleShortcut);
+  }, [loadedPresetForCurrentRate, presetSaving, mixer]);
+
   if (!globalState) {
     return <main className="launch-state">Reading DICE Global Section…</main>;
   }
@@ -332,6 +436,14 @@ export function DiceWorkspace({
             {tab}
           </button>
         ))}
+        {loadedPresetForCurrentRate && (
+          <div className="workspace-tabs-actions">
+            <span title={loadedPresetForCurrentRate}>Preset: {loadedPresetForCurrentRate}</span>
+            <button type="button" disabled={presetSaving || presetLoading} onClick={() => void quickSaveLoadedPreset()}>
+              Save <kbd>Ctrl+S</kbd>
+            </button>
+          </div>
+        )}
       </nav>
       <main className="workspace-content">
         {globalStateError && <div className="workspace-error" role="alert">Device status refresh: {globalStateError}</div>}
@@ -366,7 +478,10 @@ export function DiceWorkspace({
             <SettingsTab device={device} node={node} remoteEnabled={remoteEnabled}
               websocketsEnabled={websocketsEnabled && mixerConnected !== false}
               hideUnused={hideUnused} hideUnusedDisabled={!hideUnusedLoaded || hideUnusedSaving}
-              onHideUnusedChange={(enabled) => void updateHideUnused(enabled)} />
+              onHideUnusedChange={(enabled) => void updateHideUnused(enabled)}
+              presetCatalog={presetCatalog} presetLoading={presetLoading} presetSaving={presetSaving}
+              presetError={presetError} onLoadPreset={(name, builtin) => void loadPreset(name, builtin)}
+              onSavePreset={savePreset} />
           </div>
         )}
       </main>

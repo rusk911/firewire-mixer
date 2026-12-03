@@ -16,6 +16,17 @@ pub struct SavedMixerState {
 #[derive(serde::Serialize)]
 pub struct DevicePreferences {
     hide_unused: bool,
+    loaded_preset: Option<String>,
+}
+
+#[derive(serde::Serialize)]
+pub struct LoadedPreset {
+    sample_rate: Option<u32>,
+    loaded_preset: Option<String>,
+    hide_unused: bool,
+    mixer: MixerState,
+    revision: u64,
+    matrix: MatrixState,
 }
 
 #[tauri::command]
@@ -68,8 +79,17 @@ pub fn set_dice_clock_source(node: String, source: String) -> Result<DiceGlobalS
 }
 
 #[tauri::command]
-pub fn set_dice_sample_rate(node: String, rate: u32) -> Result<DiceGlobalState, String> {
-    dice_eap::set_sample_rate(&node, rate)
+pub async fn set_dice_sample_rate(node: String, rate: u32) -> Result<DiceGlobalState, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let previous = dice_eap::get_global_state(&node)?;
+        let updated = dice_eap::set_sample_rate(&node, rate)?;
+        if previous.sample_rate != updated.sample_rate {
+            mixer::clear_loaded_preset(&node)?;
+        }
+        Ok(updated)
+    })
+    .await
+    .map_err(|error| format!("Sample-rate update task failed: {error}"))?
 }
 
 #[tauri::command]
@@ -182,7 +202,10 @@ pub async fn get_saved_mixer_state(status: State<'_, Arc<RestoreStatus>>, sessio
 pub async fn get_device_preferences(node: String) -> Result<DevicePreferences, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let snapshot = mixer::read_configuration(&node)?;
-        Ok(DevicePreferences { hide_unused: snapshot.is_some_and(|snapshot| snapshot.hide_unused) })
+        Ok(DevicePreferences {
+            hide_unused: snapshot.as_ref().is_some_and(|snapshot| snapshot.hide_unused),
+            loaded_preset: snapshot.and_then(|snapshot| snapshot.loaded_preset),
+        })
     })
     .await
     .map_err(|error| format!("Device preferences load task failed: {error}"))?
@@ -204,10 +227,71 @@ pub async fn set_device_hide_unused(
     );
     tauri::async_runtime::spawn_blocking(move || {
         sessions.set_hide_unused(&node, &matrix_store, &status, mixer_state, hide_unused)?;
-        Ok(DevicePreferences { hide_unused })
+        Ok(DevicePreferences {
+            hide_unused,
+            loaded_preset: mixer::read_configuration(&node)?.and_then(|snapshot| snapshot.loaded_preset),
+        })
     })
     .await
     .map_err(|error| format!("Device preferences save task failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn get_device_preset_catalog(node: String) -> Result<mixer::PresetCatalog, String> {
+    tauri::async_runtime::spawn_blocking(move || mixer::preset_catalog(&node))
+        .await
+        .map_err(|error| format!("Preset list task failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn save_device_preset(
+    matrix_store: State<'_, Arc<MatrixStore>>,
+    sessions: State<'_, Arc<MixerSessions>>,
+    node: String,
+    mixer_state: MixerState,
+    name: String,
+    overwrite: bool,
+) -> Result<String, String> {
+    let (matrix_store, sessions) = (matrix_store.inner().clone(), sessions.inner().clone());
+    tauri::async_runtime::spawn_blocking(move || {
+        sessions.save_preset(&node, &matrix_store, mixer_state, &name, overwrite)
+    })
+    .await
+    .map_err(|error| format!("Preset save task failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn load_device_preset(
+    matrix_store: State<'_, Arc<MatrixStore>>,
+    sessions: State<'_, Arc<MixerSessions>>,
+    node: String,
+    mixer_state: MixerState,
+    name: String,
+    builtin: bool,
+) -> Result<LoadedPreset, String> {
+    let (matrix_store, sessions) = (matrix_store.inner().clone(), sessions.inner().clone());
+    let preset_store = matrix_store.clone();
+    let preset_sessions = sessions.clone();
+    let load_node = node.clone();
+    let loaded = tauri::async_runtime::spawn_blocking(move || {
+        if builtin {
+            preset_sessions.load_builtin_preset(&load_node, &preset_store, mixer_state, &name)
+        } else {
+            preset_sessions.load_user_preset(&load_node, &preset_store, &name)
+        }
+    })
+    .await
+    .map_err(|error| format!("Preset load task failed: {error}"))??;
+    let (loaded, revision) = loaded;
+    let matrix = matrix_store.get_state(&node)?;
+    Ok(LoadedPreset {
+        sample_rate: loaded.sample_rate,
+        loaded_preset: loaded.loaded_preset,
+        hide_unused: loaded.hide_unused,
+        mixer: loaded.mixer,
+        revision,
+        matrix,
+    })
 }
 
 #[tauri::command]

@@ -53,6 +53,61 @@ pub struct MixerSessions {
 }
 
 impl MixerSessions {
+	fn replace_state(&self, node: &str, mixer: MixerState) -> Result<u64, String> {
+		let mut entries = self.entries.lock().map_err(|_| "Mixer session lock poisoned".to_owned())?;
+		let revision = entries.get(node).map_or(1, |entry| entry.revision.saturating_add(1));
+		entries.insert(node.to_owned(), PendingMixer {
+			revision,
+			mixer,
+			updates: Vec::new(),
+			dirty: false,
+			valid: true,
+		});
+		Ok(revision)
+	}
+
+	pub fn replace(&self, node: &str, mixer: MixerState) -> Result<u64, String> {
+		let _guard = self.save_lock.lock().map_err(|_| "Mixer save lock poisoned".to_owned())?;
+		self.replace_state(node, mixer)
+	}
+
+	pub fn load_user_preset(
+		&self,
+		node: &str,
+		store: &MatrixStore,
+		name: &str,
+	) -> Result<(DeviceSnapshot, u64), String> {
+		let _guard = self.save_lock.lock().map_err(|_| "Mixer save lock poisoned".to_owned())?;
+		let snapshot = load_user_preset(node, store, name)?;
+		let revision = self.replace_state(node, snapshot.mixer.clone())?;
+		Ok((snapshot, revision))
+	}
+
+	pub fn load_builtin_preset(
+		&self,
+		node: &str,
+		store: &MatrixStore,
+		mixer: MixerState,
+		name: &str,
+	) -> Result<(DeviceSnapshot, u64), String> {
+		let _guard = self.save_lock.lock().map_err(|_| "Mixer save lock poisoned".to_owned())?;
+		let snapshot = load_builtin_preset(node, store, mixer, name)?;
+		let revision = self.replace_state(node, snapshot.mixer.clone())?;
+		Ok((snapshot, revision))
+	}
+
+	pub fn save_preset(
+		&self,
+		node: &str,
+		store: &MatrixStore,
+		mixer: MixerState,
+		name: &str,
+		overwrite: bool,
+	) -> Result<String, String> {
+		let _guard = self.save_lock.lock().map_err(|_| "Mixer save lock poisoned".to_owned())?;
+		save_user_preset(node, store, mixer, name, overwrite)
+	}
+
 	pub fn set_hide_unused(
 		&self,
 		node: &str,
@@ -120,6 +175,10 @@ impl MixerSessions {
 	pub fn save(&self, node: &str, store: &MatrixStore, status: &RestoreStatus, revision: u64, mixer: MixerState) -> Result<(), String> {
 		status.check(node)?;
 		let _guard = self.save_lock.lock().map_err(|_| "Mixer save lock poisoned".to_owned())?;
+		if self.entries.lock().map_err(|_| "Mixer session lock poisoned".to_owned())?
+			.get(node).is_some_and(|entry| entry.revision > revision) {
+			return Ok(());
+		}
 		save_configuration(node, store, mixer)?;
 		let mut entries = self.entries.lock().map_err(|_| "Mixer session lock poisoned".to_owned())?;
 		if let Some(entry) = entries.get_mut(node)
@@ -230,6 +289,8 @@ pub struct DeviceSnapshot {
 	pub mixer: MixerState,
 	#[serde(default)]
 	pub hide_unused: bool,
+	#[serde(default)]
+	pub loaded_preset: Option<String>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub monitor: Option<SavedMonitor>,
 }
@@ -309,10 +370,15 @@ pub fn load_snapshot(directory: &Path, guid: &str) -> Result<Option<DeviceSnapsh
 pub fn save_snapshot(directory: &Path, snapshot: &DeviceSnapshot) -> Result<(), String> {
 	snapshot.validate(&snapshot.guid, snapshot.vendor_id, snapshot.model_id)?;
 	let path = snapshot_path(directory, &snapshot.guid)?;
+	save_snapshot_to_path(directory, &path, snapshot)
+}
+
+fn save_snapshot_to_path(directory: &Path, path: &Path, snapshot: &DeviceSnapshot) -> Result<(), String> {
+	snapshot.validate(&snapshot.guid, snapshot.vendor_id, snapshot.model_id)?;
 	let data = serde_json::to_vec_pretty(snapshot).map_err(|error| error.to_string())?;
 	fs::create_dir_all(directory).map_err(|error| format!("Could not create configuration directory: {error}"))?;
 	let nonce = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|error| error.to_string())?.as_nanos();
-	let temporary = directory.join(format!(".{}.{}.{}.tmp", snapshot.guid, std::process::id(), nonce));
+	let temporary = directory.join(format!(".{}.{}.tmp", std::process::id(), nonce));
 	let result = (|| {
 		let mut file = OpenOptions::new().write(true).create_new(true).open(&temporary)?;
 		file.write_all(&data)?;
@@ -323,6 +389,195 @@ pub fn save_snapshot(directory: &Path, snapshot: &DeviceSnapshot) -> Result<(), 
 		let _ = fs::remove_file(&temporary);
 	}
 	result.map_err(|error| format!("Could not save configuration {}: {error}", path.display()))
+}
+
+fn validate_preset_name(name: &str) -> Result<&str, String> {
+	let name = name.trim();
+	if name.is_empty() || name.len() > 80 || name.chars().any(|character| character.is_control() || matches!(character, '/' | '\\')) {
+		return Err("Preset name must be 1–80 characters and cannot contain path separators".to_owned());
+	}
+	Ok(name)
+}
+
+fn preset_path(directory: &Path, guid: &str, sample_rate: u32, name: &str) -> Result<PathBuf, String> {
+	validate_guid(guid)?;
+	let name = validate_preset_name(name)?;
+	Ok(directory.join(format!("{guid}-{sample_rate}-{name}.json")))
+}
+
+pub const BUILTIN_PRESETS: [&str; 4] = ["Full reset", "AD/DA", "Monitoring", "Tracking"];
+
+#[derive(Clone, Debug, Serialize)]
+pub struct PresetCatalog {
+	pub sample_rate: Option<u32>,
+	pub loaded_preset: Option<String>,
+	pub builtin_presets: Vec<String>,
+	pub user_presets: Vec<String>,
+}
+
+pub fn preset_catalog(node: &str) -> Result<PresetCatalog, String> {
+	let (_, guid, vendor_id, model_id) = dice_identity(node)?;
+	let global = super::get_global_state(node)?;
+	let snapshot = load_snapshot(&config_directory()?, &guid)?;
+	if let Some(snapshot) = &snapshot {
+		snapshot.validate(&guid, vendor_id, model_id)?;
+	}
+	let sample_rate = global.sample_rate;
+	let mut user_presets = Vec::new();
+	if let Some(rate) = sample_rate {
+		let directory = config_directory()?;
+		let prefix = format!("{guid}-{rate}-");
+		match fs::read_dir(&directory) {
+			Ok(entries) => {
+				for entry in entries {
+					let entry = entry.map_err(|error| format!("Could not list presets: {error}"))?;
+					let file_name = entry.file_name();
+					let Some(file_name) = file_name.to_str() else { continue };
+					let Some(name) = file_name.strip_prefix(&prefix).and_then(|value| value.strip_suffix(".json")) else { continue };
+					let name = validate_preset_name(name)?;
+					let data = fs::read(entry.path()).map_err(|error| format!("Could not read preset {}: {error}", entry.path().display()))?;
+					let preset: DeviceSnapshot = serde_json::from_slice(&data)
+						.map_err(|error| format!("Invalid preset {}: {error}", entry.path().display()))?;
+					preset.validate(&guid, vendor_id, model_id)?;
+					if preset.sample_rate != Some(rate) {
+						continue;
+					}
+					user_presets.push(name.to_owned());
+				}
+			}
+			Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+			Err(error) => return Err(format!("Could not list device presets: {error}")),
+		}
+		user_presets.sort_unstable_by_key(|name| name.to_lowercase());
+	}
+	Ok(PresetCatalog {
+		sample_rate,
+		loaded_preset: snapshot.and_then(|snapshot| snapshot.loaded_preset),
+		builtin_presets: if sample_rate.is_some() { BUILTIN_PRESETS.iter().map(|name| (*name).to_owned()).collect() } else { Vec::new() },
+		user_presets,
+	})
+}
+
+pub fn save_user_preset(
+	node: &str,
+	store: &MatrixStore,
+	mixer: MixerState,
+	name: &str,
+	overwrite: bool,
+) -> Result<String, String> {
+	let name = validate_preset_name(name)?.to_owned();
+	let mut snapshot = capture_configuration(node, store, mixer)?;
+	let sample_rate = snapshot.sample_rate.ok_or_else(|| "The device sample rate is unavailable".to_owned())?;
+	let directory = config_directory()?;
+	let path = preset_path(&directory, &snapshot.guid, sample_rate, &name)?;
+	if path.exists() && !overwrite {
+		return Err(format!("A preset named '{name}' already exists for {sample_rate} Hz"));
+	}
+	if let Some(current) = load_snapshot(&directory, &snapshot.guid)? {
+		current.validate(&snapshot.guid, snapshot.vendor_id, snapshot.model_id)?;
+		snapshot.hide_unused = current.hide_unused;
+		snapshot.monitor = current.monitor;
+	}
+	snapshot.loaded_preset = None;
+	save_snapshot_to_path(&directory, &path, &snapshot)?;
+	Ok(name)
+}
+
+pub fn load_user_preset(
+	node: &str,
+	store: &MatrixStore,
+	name: &str,
+) -> Result<DeviceSnapshot, String> {
+	let (_, guid, vendor_id, model_id) = dice_identity(node)?;
+	let global = super::get_global_state(node)?;
+	let sample_rate = global.sample_rate.ok_or_else(|| "The device sample rate is unavailable".to_owned())?;
+	let directory = config_directory()?;
+	let path = preset_path(&directory, &guid, sample_rate, name)?;
+	let data = fs::read(&path).map_err(|error| format!("Could not read preset {}: {error}", path.display()))?;
+	let mut snapshot: DeviceSnapshot = serde_json::from_slice(&data)
+		.map_err(|error| format!("Invalid preset {}: {error}", path.display()))?;
+	snapshot.validate(&guid, vendor_id, model_id)?;
+	if snapshot.sample_rate != Some(sample_rate) {
+		return Err(format!("Preset '{name}' does not match the current sample rate"));
+	}
+	restore_snapshot(node, store, &snapshot)?;
+	snapshot.loaded_preset = Some(validate_preset_name(name)?.to_owned());
+	save_snapshot(&directory, &snapshot)?;
+	Ok(snapshot)
+}
+
+pub fn load_builtin_preset(node: &str, store: &MatrixStore, mixer: MixerState, name: &str) -> Result<DeviceSnapshot, String> {
+	if !BUILTIN_PRESETS.contains(&name) {
+		return Err(format!("Unknown built-in preset '{name}'"));
+	}
+	let mut snapshot = capture_configuration(node, store, mixer)?;
+	let directory = config_directory()?;
+	if let Some(current) = load_snapshot(&directory, &snapshot.guid)? {
+		current.validate(&snapshot.guid, snapshot.vendor_id, snapshot.model_id)?;
+		snapshot.hide_unused = current.hide_unused;
+		snapshot.monitor = current.monitor;
+	}
+	snapshot.routes = router::preset_routes(node, name)?;
+	snapshot.matrix.iter_mut().for_each(|row| row.fill(0));
+	snapshot.mixer = if name == "Monitoring" {
+		monitoring_mixer(&snapshot.matrix)
+	} else {
+		disabled_mixer(&snapshot.matrix)
+	};
+	if name == "Monitoring" {
+		for (row, cells) in snapshot.matrix.iter_mut().enumerate() {
+			if let Some(cell) = cells.get_mut(row) {
+				*cell = 16_384;
+			}
+		}
+	}
+	snapshot.loaded_preset = None;
+	snapshot.validate(&snapshot.guid, snapshot.vendor_id, snapshot.model_id)?;
+	restore_snapshot(node, store, &snapshot)?;
+	save_snapshot(&directory, &snapshot)?;
+	Ok(snapshot)
+}
+
+fn disabled_mixer(matrix: &[Vec<u16>]) -> MixerState {
+	MixerState {
+		buses: matrix.iter().map(|row| MixerBus {
+			label: None,
+			stereo: false,
+			master_db: None,
+			channels: row.iter().map(|_| MixerChannel {
+				label: None,
+				stereo: false,
+				fader_db: None,
+				pan: 0.0,
+				muted: false,
+				solo: false,
+				pfm: false,
+				compensation_db: 0.0,
+				matrix_overrides: [None, None],
+			}).collect(),
+		}).collect(),
+	}
+}
+
+fn monitoring_mixer(matrix: &[Vec<u16>]) -> MixerState {
+	MixerState {
+		buses: matrix.iter().enumerate().map(|(row_index, row)| MixerBus {
+			label: None,
+			stereo: false,
+			master_db: Some(0.0),
+			channels: row.iter().enumerate().map(|(channel_index, _)| MixerChannel {
+				label: None,
+				stereo: false,
+				fader_db: (channel_index == row_index).then_some(0.0),
+				pan: 0.0,
+				muted: false,
+				solo: false,
+				pfm: false,
+				compensation_db: 0.0,
+				matrix_overrides: [None, None],
+			}).collect(),
+		}).collect(),
+	}
 }
 
 fn dice_identity(node: &str) -> Result<(DeviceInfo, String, u32, u32), String> {
@@ -351,6 +606,7 @@ pub fn capture_configuration(node: &str, store: &MatrixStore, mixer: MixerState)
 		routes: router::raw_routes(node)?,
 		mixer,
 		hide_unused: false,
+		loaded_preset: None,
 		monitor: None,
 	};
 	snapshot.validate(&snapshot.guid, vendor_id, model_id)?;
@@ -364,6 +620,7 @@ pub fn save_configuration(node: &str, store: &MatrixStore, mixer: MixerState) ->
 		old.validate(&snapshot.guid, snapshot.vendor_id, snapshot.model_id)?;
 		snapshot.monitor = old.monitor;
 		snapshot.hide_unused = old.hide_unused;
+		snapshot.loaded_preset = old.loaded_preset;
 	}
 	save_snapshot(&config_directory()?, &snapshot)
 }
@@ -375,6 +632,14 @@ pub fn read_configuration(node: &str) -> Result<Option<DeviceSnapshot>, String> 
 		snapshot.validate(&guid, vendor, model)?;
 	}
 	Ok(snapshot)
+}
+
+pub fn clear_loaded_preset(node: &str) -> Result<(), String> {
+	let Some(mut snapshot) = read_configuration(node)? else { return Ok(()) };
+	if snapshot.loaded_preset.take().is_some() {
+		save_snapshot(&config_directory()?, &snapshot)?;
+	}
+	Ok(())
 }
 
 // DICE routers use a rate mode rather than an exact sample rate. Rates within
@@ -418,6 +683,10 @@ fn stream_change_plan(global: &DiceGlobalState, snapshot: &DeviceSnapshot) -> Re
 
 pub fn restore_configuration(node: &str, store: &MatrixStore) -> Result<Option<MixerState>, String> {
 	let Some(snapshot) = read_configuration(node)? else { return Ok(None) };
+	restore_snapshot(node, store, &snapshot).map(Some)
+}
+
+fn restore_snapshot(node: &str, store: &MatrixStore, snapshot: &DeviceSnapshot) -> Result<MixerState, String> {
 	let global = super::get_global_state(node)?;
 	if !global.clock_sources.iter().any(|source| source.value == snapshot.clock_source) {
 		return Err("Saved clock source is unavailable on the device".to_owned());
@@ -442,7 +711,7 @@ pub fn restore_configuration(node: &str, store: &MatrixStore) -> Result<Option<M
 	store.invalidate(node);
 	router::restore_routes(node, &snapshot.routes, snapshot.sample_rate)?;
 	store.restore_coefficients(node, &snapshot.matrix)?;
-	Ok(Some(snapshot.mixer))
+	Ok(snapshot.mixer.clone())
 }
 
 #[cfg(test)]
@@ -464,6 +733,7 @@ mod tests {
 				destination: SavedDestination { block: SavedDestinationBlock::MixerTx0, channel: 0 },
 			}],
 			hide_unused: false,
+			loaded_preset: None,
 			mixer: MixerState { buses: vec![MixerBus {
 				label: None, stereo: false, master_db: Some(0.0),
 				channels: vec![MixerChannel {
@@ -547,6 +817,7 @@ mod tests {
 		let directory = std::env::temp_dir().join(format!("firemix-test-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos()));
 		let mut saved = snapshot();
 		saved.hide_unused = true;
+		saved.loaded_preset = Some("Main Stage".to_owned());
 		assert_eq!(load_snapshot(&directory, &saved.guid).expect("missing file"), None);
 		save_snapshot(&directory, &saved).expect("save snapshot");
 		assert_eq!(load_snapshot(&directory, &saved.guid).expect("load snapshot"), Some(saved));
@@ -557,9 +828,38 @@ mod tests {
 	fn legacy_snapshot_defaults_hide_unused_to_false() {
 		let saved = snapshot();
 		let mut value = serde_json::to_value(saved).expect("serialize snapshot");
-		value.as_object_mut().expect("snapshot object").remove("hide_unused");
+		let object = value.as_object_mut().expect("snapshot object");
+		object.remove("hide_unused");
+		object.remove("loaded_preset");
 		let loaded: DeviceSnapshot = serde_json::from_value(value).expect("load legacy snapshot");
 		assert!(!loaded.hide_unused);
+		assert_eq!(loaded.loaded_preset, None);
+	}
+
+	#[test]
+	fn built_in_mixer_states_disable_every_cell_or_create_unity_diagonal() {
+		let dimensions = vec![vec![0; 3]; 3];
+		let disabled = disabled_mixer(&dimensions);
+		assert!(disabled.buses.iter().all(|bus| bus.master_db.is_none()
+			&& bus.channels.iter().all(|channel| channel.fader_db.is_none())));
+
+		let monitoring = monitoring_mixer(&dimensions);
+		assert!(monitoring.buses.iter().all(|bus| bus.master_db == Some(0.0)));
+		for (row, bus) in monitoring.buses.iter().enumerate() {
+			for (col, channel) in bus.channels.iter().enumerate() {
+				assert_eq!(channel.fader_db, (row == col).then_some(0.0));
+			}
+		}
+	}
+
+	#[test]
+	fn preset_files_include_the_exact_sample_rate_and_safe_device_name() {
+		let directory = Path::new("/config/firemix");
+		assert_eq!(
+			preset_path(directory, "00130e0401408671", 48_000, "Main Stage").unwrap(),
+			directory.join("00130e0401408671-48000-Main Stage.json"),
+		);
+		assert!(preset_path(directory, "00130e0401408671", 48_000, "../escape").is_err());
 	}
 
 	#[test]

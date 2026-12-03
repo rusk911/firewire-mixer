@@ -55,6 +55,13 @@ remain read-only until communication is restored. If a
 saved value differs while streaming is active, stop streaming manually and restart
 FireMix to retry the restore; PipeWire is not stopped automatically.
 
+The **Settings → Preset** section provides built-in routing/mixer presets and
+user presets stored as `<device_guid>-<sample_rate>-<name>.json` beside the device
+configuration. Loading a preset applies it to the device while continuing to use
+the normal `<device_guid>.json` configuration. The last loaded user preset can be
+overwritten with **Save** in the device tab bar or **Ctrl+S**; built-in presets
+must be saved as a new user preset from the Preset section.
+
 ## Remote mixer buses
 
 Enable **Settings → System → Enable websockets server** to share the mixer buses

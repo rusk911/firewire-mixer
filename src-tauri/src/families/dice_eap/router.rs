@@ -137,6 +137,63 @@ pub fn raw_routes(node_path: &str) -> Result<Vec<SavedRoute>, String> {
 	Ok(snapshot.current.entries.0.iter().map(save_route).collect())
 }
 
+pub fn preset_routes(node_path: &str, preset: &str) -> Result<Vec<SavedRoute>, String> {
+	let snapshot = read_router_snapshot(node_path)?;
+	build_preset_routes(&snapshot.available.0, &snapshot.available.1, preset)
+}
+
+fn build_preset_routes(sources: &[SrcBlk], destinations: &[DstBlk], preset: &str) -> Result<Vec<SavedRoute>, String> {
+	let mut routes = destinations.iter().map(|destination| RouterEntry {
+		src: SrcBlk { id: SrcBlkId::Mute, ch: 0 },
+		dst: *destination,
+		..Default::default()
+	}).collect::<Vec<_>>();
+
+	let source_group = |ids: &[SrcBlkId]| sources.iter().copied().filter(|source| ids.contains(&source.id)).collect::<Vec<_>>();
+	let destination_group = |ids: &[DstBlkId]| destinations.iter().copied().filter(|destination| ids.contains(&destination.id)).collect::<Vec<_>>();
+	let mut connect_groups = |source_ports: &[SrcBlk], destination_ports: &[DstBlk]| {
+		for (source, destination) in source_ports.iter().zip(destination_ports) {
+			if let Some(route) = routes.iter_mut().find(|route| route.dst == *destination) {
+				route.src = *source;
+			}
+		}
+	};
+	let analog_inputs = source_group(&[SrcBlkId::Ins0, SrcBlkId::Ins1]);
+	let daw_inputs = source_group(&[SrcBlkId::Avs0, SrcBlkId::Avs1]);
+	let mixer_outputs = source_group(&[SrcBlkId::Mixer]);
+	let analog_outputs = destination_group(&[DstBlkId::Ins0, DstBlkId::Ins1]);
+	let daw_outputs = destination_group(&[DstBlkId::Avs0, DstBlkId::Avs1]);
+	let spdif_outputs = destination_group(&[DstBlkId::Aes]);
+	let adat_outputs = destination_group(&[DstBlkId::Adat]);
+
+	match preset {
+		"Full reset" => {}
+		"AD/DA" => {
+			connect_groups(&analog_inputs, &daw_outputs);
+			for output_group in [&analog_outputs, &spdif_outputs, &adat_outputs] {
+				connect_groups(&daw_inputs, output_group);
+			}
+		}
+		"Monitoring" => {
+			connect_groups(&analog_inputs, &daw_outputs);
+			let mixer_inputs = destination_group(&[DstBlkId::MixerTx0, DstBlkId::MixerTx1]);
+			connect_groups(&analog_inputs, &mixer_inputs);
+			for output_group in [&analog_outputs, &spdif_outputs, &adat_outputs] {
+				connect_groups(&mixer_outputs, output_group);
+			}
+		}
+		"Tracking" => {
+			for output_group in [&daw_outputs, &adat_outputs] {
+				connect_groups(&analog_inputs, output_group);
+			}
+			connect_groups(&daw_inputs, &analog_outputs);
+		}
+		_ => return Err(format!("Unknown built-in preset '{preset}'")),
+	}
+
+	Ok(routes.iter().map(save_route).collect())
+}
+
 pub fn validate_restorable_routes(node_path: &str, routes: &[SavedRoute], sample_rate: Option<u32>) -> Result<(), String> {
 	let device = discovery::device_info_for_path(node_path)?;
 	let protocol = device_protocol(&device)?;
@@ -566,6 +623,9 @@ fn update_router_for<P: RouterProtocol>(
 }
 
 fn source_label<P: Tcd22xxSpecification>(block: SrcBlk, streams: &CurrentStreamFormatParams) -> String {
+	if let Some(label) = optical_source_label::<P>(block) {
+		return label;
+	}
 	match block.id {
 		SrcBlkId::Avs0 | SrcBlkId::Avs1 => {
 			let stream_index = usize::from(block.id == SrcBlkId::Avs1);
@@ -579,6 +639,9 @@ fn destination_label<P: Tcd22xxSpecification>(
 	block: DstBlk,
 	streams: &CurrentStreamFormatParams,
 ) -> String {
+	if let Some(label) = optical_destination_label::<P>(block) {
+		return label;
+	}
 	match block.id {
 		DstBlkId::Avs0 | DstBlkId::Avs1 => {
 			let stream_index = usize::from(block.id == DstBlkId::Avs1);
@@ -586,6 +649,42 @@ fn destination_label<P: Tcd22xxSpecification>(
 		}
 		_ => crate::families::dice_eap::matrix::destination_block_label::<P>(block),
 	}
+}
+
+fn optical_source_label<P: Tcd22xxSpecification>(block: SrcBlk) -> Option<String> {
+	if block.id != SrcBlkId::Adat {
+		return None;
+	}
+	let ports: Vec<_> = P::INPUTS.iter().filter(|port| port.id == SrcBlkId::Adat).collect();
+	if ports.len() < 2 {
+		return None;
+	}
+	let (index, port) = ports.iter().enumerate().find(|(_, port)| {
+		block.ch >= port.offset && block.ch < port.offset + port.count
+	})?;
+	Some(format!(
+		"ADAT {} In {}",
+		char::from(b'A' + u8::try_from(index).ok()?),
+		block.ch - port.offset + 1
+	))
+}
+
+fn optical_destination_label<P: Tcd22xxSpecification>(block: DstBlk) -> Option<String> {
+	if block.id != DstBlkId::Adat {
+		return None;
+	}
+	let ports: Vec<_> = P::OUTPUTS.iter().filter(|port| port.id == DstBlkId::Adat).collect();
+	if ports.len() < 2 {
+		return None;
+	}
+	let (index, port) = ports.iter().enumerate().find(|(_, port)| {
+		block.ch >= port.offset && block.ch < port.offset + port.count
+	})?;
+	Some(format!(
+		"ADAT {} Out {}",
+		char::from(b'A' + u8::try_from(index).ok()?),
+		block.ch - port.offset + 1
+	))
 }
 
 fn matrix_output_label<P: Tcd22xxSpecification>(source: SrcBlk, routes: &RouterParams, streams: &CurrentStreamFormatParams) -> String {
@@ -692,6 +791,47 @@ fn destination_group(id: DstBlkId) -> &'static str {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use firewire_dice_protocols::focusrite::liquids56::LiquidS56Protocol;
+
+	#[test]
+	fn built_in_presets_route_ordered_ports_and_keep_every_other_destination_muted() {
+		let sources = vec![
+			SrcBlk { id: SrcBlkId::Ins0, ch: 0 }, SrcBlk { id: SrcBlkId::Ins0, ch: 1 },
+			SrcBlk { id: SrcBlkId::Avs0, ch: 0 }, SrcBlk { id: SrcBlkId::Avs0, ch: 1 },
+			SrcBlk { id: SrcBlkId::Mixer, ch: 0 }, SrcBlk { id: SrcBlkId::Mixer, ch: 1 },
+		];
+		let destinations = vec![
+			DstBlk { id: DstBlkId::Ins0, ch: 0 }, DstBlk { id: DstBlkId::Ins0, ch: 1 },
+			DstBlk { id: DstBlkId::Aes, ch: 0 }, DstBlk { id: DstBlkId::Aes, ch: 1 },
+			DstBlk { id: DstBlkId::Adat, ch: 0 }, DstBlk { id: DstBlkId::Adat, ch: 1 },
+			DstBlk { id: DstBlkId::Avs0, ch: 0 }, DstBlk { id: DstBlkId::Avs0, ch: 1 },
+			DstBlk { id: DstBlkId::MixerTx0, ch: 0 }, DstBlk { id: DstBlkId::MixerTx0, ch: 1 },
+		];
+
+		let full_reset = build_preset_routes(&sources, &destinations, "Full reset").expect("full reset routes");
+		assert_eq!(full_reset.len(), destinations.len());
+		assert!(full_reset.iter().all(|route| route.source.block == SavedSourceBlock::Mute));
+
+		let ad_da = build_preset_routes(&sources, &destinations, "AD/DA").expect("AD/DA routes");
+		assert_eq!(ad_da[6].source.block, SavedSourceBlock::Ins0);
+		assert_eq!(ad_da[2].source.block, SavedSourceBlock::Avs0);
+		assert_eq!(ad_da[4].source.block, SavedSourceBlock::Avs0);
+		assert_eq!(ad_da[0].source.block, SavedSourceBlock::Avs0);
+		assert_eq!(ad_da[8].source.block, SavedSourceBlock::Mute);
+
+		let monitoring = build_preset_routes(&sources, &destinations, "Monitoring").expect("monitoring routes");
+		assert_eq!(monitoring[8].source.block, SavedSourceBlock::Ins0);
+		assert_eq!(monitoring[0].source.block, SavedSourceBlock::Mixer);
+		assert_eq!(monitoring[2].source.block, SavedSourceBlock::Mixer);
+		assert_eq!(monitoring[4].source.block, SavedSourceBlock::Mixer);
+
+		let tracking = build_preset_routes(&sources, &destinations, "Tracking").expect("tracking routes");
+		assert_eq!(tracking[6].source.block, SavedSourceBlock::Ins0);
+		assert_eq!(tracking[4].source.block, SavedSourceBlock::Ins0);
+		assert_eq!(tracking[0].source.block, SavedSourceBlock::Avs0);
+		assert_eq!(tracking[2].source.block, SavedSourceBlock::Mute);
+		assert!(build_preset_routes(&sources, &destinations, "Unknown").is_err());
+	}
 
 	#[test]
 	fn matrix_output_labels_ignore_reserved_destinations() {
@@ -741,6 +881,15 @@ mod tests {
 		assert_eq!(source_label::<SPro40Protocol>(SrcBlk { id: SrcBlkId::Avs1, ch: 7 }, &streams), "DAW 20");
 		assert_eq!(destination_label::<SPro40Protocol>(DstBlk { id: DstBlkId::Avs1, ch: 0 }, &streams), "DAW 11");
 		assert_eq!(destination_label::<SPro40Protocol>(DstBlk { id: DstBlkId::Avs1, ch: 7 }, &streams), "DAW 18");
+	}
+
+	#[test]
+	fn liquid_saffire_adat_ports_have_distinct_a_and_b_labels() {
+		assert_eq!(source_label::<LiquidS56Protocol>(SrcBlk { id: SrcBlkId::Adat, ch: 0 }, &CurrentStreamFormatParams::default()), "ADAT A In 1");
+		assert_eq!(source_label::<LiquidS56Protocol>(SrcBlk { id: SrcBlkId::Adat, ch: 8 }, &CurrentStreamFormatParams::default()), "ADAT B In 1");
+		assert_eq!(destination_label::<LiquidS56Protocol>(DstBlk { id: DstBlkId::Adat, ch: 0 }, &CurrentStreamFormatParams::default()), "ADAT A Out 1");
+		assert_eq!(destination_label::<LiquidS56Protocol>(DstBlk { id: DstBlkId::Adat, ch: 8 }, &CurrentStreamFormatParams::default()), "ADAT B Out 1");
+		assert_eq!(source_label::<SPro40Protocol>(SrcBlk { id: SrcBlkId::Adat, ch: 0 }, &CurrentStreamFormatParams::default()), "ADAT In 1");
 	}
 
 	#[test]
