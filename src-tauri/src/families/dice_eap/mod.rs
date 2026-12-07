@@ -1,7 +1,9 @@
 pub mod matrix;
 pub mod mixer;
 pub mod monitor;
+pub mod pfire;
 pub mod router;
+pub mod saffire;
 pub mod vendors;
 
 use firewire_dice_protocols::tcat::global_section::{ClockRate, ClockSource, GlobalParameters};

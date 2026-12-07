@@ -79,6 +79,47 @@ pub fn set_dice_clock_source(node: String, source: String) -> Result<DiceGlobalS
 }
 
 #[tauri::command]
+pub async fn get_pfire2626_settings(node: String) -> Result<dice_eap::pfire::ProFire2626Settings, String> {
+    tauri::async_runtime::spawn_blocking(move || dice_eap::pfire::get_settings(&node))
+        .await
+        .map_err(|error| format!("ProFire 2626 settings task failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn set_pfire2626_settings(
+    node: String,
+    settings: dice_eap::pfire::ProFire2626Settings,
+) -> Result<dice_eap::pfire::ProFire2626Settings, String> {
+    tauri::async_runtime::spawn_blocking(move || dice_eap::pfire::set_settings(&node, settings))
+        .await
+        .map_err(|error| format!("ProFire 2626 settings task failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn get_saffire_pro40_settings(node: String) -> Result<dice_eap::saffire::SaffirePro40Settings, String> {
+    tauri::async_runtime::spawn_blocking(move || dice_eap::saffire::get_settings(&node))
+        .await
+        .map_err(|error| format!("Saffire PRO 40 settings task failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn set_saffire_pro40_settings(
+    node: String,
+    settings: dice_eap::saffire::SaffirePro40Settings,
+) -> Result<dice_eap::saffire::SaffirePro40Settings, String> {
+    tauri::async_runtime::spawn_blocking(move || dice_eap::saffire::set_settings(&node, settings))
+        .await
+        .map_err(|error| format!("Saffire PRO 40 settings task failed: {error}"))?
+}
+
+    #[tauri::command]
+    pub async fn set_saffire_pro40_output_pad(node: String, enabled: bool) -> Result<bool, String> {
+        tauri::async_runtime::spawn_blocking(move || dice_eap::saffire::set_output_pad(&node, enabled))
+        .await
+        .map_err(|error| format!("Saffire PRO 40 output pad task failed: {error}"))?
+    }
+
+#[tauri::command]
 pub async fn set_dice_sample_rate(node: String, rate: u32) -> Result<DiceGlobalState, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let previous = dice_eap::get_global_state(&node)?;
