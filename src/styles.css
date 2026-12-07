@@ -578,6 +578,16 @@ textarea,
 .device-details div { display: grid; grid-template-columns: minmax(100px, 0.35fr) minmax(0, 1fr); gap: 12px; }
 .device-details dt { color: var(--muted); }
 .device-details dd { margin: 0; overflow-wrap: anywhere; }
+.device-guid { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.device-guid-copy { min-height: 28px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 3px; background: #192622; color: var(--text); cursor: pointer; }
+.device-guid-copy:hover { border-color: var(--accent); }
+.pfire-settings { display: grid; max-width: 620px; gap: 16px; margin-top: 28px; }
+.pfire-settings h2 { margin: 0; }
+.saffire-settings { display: grid; max-width: 620px; gap: 16px; margin-top: 28px; }
+.saffire-settings h2 { margin: 0; }
+.pfire-hardware-volume { display: flex; flex-wrap: wrap; gap: 12px 20px; padding: 12px; border: 1px solid var(--line); }
+.pfire-hardware-volume legend { padding: 0 6px; color: var(--muted); font-size: calc(11px * var(--font-scale, 1)); }
+.pfire-hardware-volume:disabled { opacity: 0.55; }
 .settings-action { padding: 8px 12px; border: 1px solid var(--line); border-radius: 4px; background: #192622; color: var(--text); cursor: pointer; }
 .settings-action:hover, .settings-action.is-active { border-color: var(--accent); color: #f5d0ba; }
 .settings-action:disabled { opacity: 0.5; cursor: default; }

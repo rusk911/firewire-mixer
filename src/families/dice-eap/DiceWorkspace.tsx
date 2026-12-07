@@ -58,6 +58,9 @@ export function DiceWorkspace({
   activeTabRef.current = activeTab;
   const router = routerState?.node === node ? routerState : null;
   const mixerConnected = router ? mixerHasRouting(router) : null;
+  const saffirePro40 = device.vendor_id === 0x00130e
+    && device.model_id !== null
+    && [0x000005, 0x000007, 0x0000de].includes(device.model_id);
   const metersActive = remoteEnabled || activeTab === "Mixer" || activeTab === "Monitor" || activeTab === "Matrix" || activeTab === "Router";
   const tabs = useMemo<Tab[]>(
     () => [
@@ -461,7 +464,7 @@ export function DiceWorkspace({
         )}
         {device.monitor_available && (
           <div className="workspace-pane" hidden={activeTab !== "Monitor"}>
-            <MonitorTab key={node} active={activeTab === "Monitor"} node={node} />
+            <MonitorTab key={node} active={activeTab === "Monitor"} node={node} saffirePro40={saffirePro40} />
           </div>
         )}
         {activeTab === "Matrix" && (

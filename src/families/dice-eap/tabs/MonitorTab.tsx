@@ -97,9 +97,12 @@ function Meter({ channels, levels, hardwareMute }: { channels: Channel[]; levels
     })}</div>;
 }
 
-export function MonitorTab({ node, active }: { node: string; active: boolean }) {
+export function MonitorTab({ node, active, saffirePro40 }: { node: string; active: boolean; saffirePro40: boolean }) {
   const [state, setState] = useState<MonitorState | null>(null);
   const [error, setError] = useState("");
+  const [outputPad, setOutputPad] = useState<boolean | null>(null);
+  const [padLoading, setPadLoading] = useState(false);
+  const [padSaving, setPadSaving] = useState(false);
   const { mixerLoaded, mixerError } = useMatrixStore();
   const [preview, setPreview] = useState<Record<number, number>>({});
   const [previewBalance, setPreviewBalance] = useState<Record<number, number>>({});
@@ -185,7 +188,32 @@ export function MonitorTab({ node, active }: { node: string; active: boolean }) 
     return () => { disposed = true; clearInterval(interval); };
   }, [active, node]);
 
+  useEffect(() => {
+    if (!active || !saffirePro40) return;
+    let disposed = false;
+    setPadLoading(true);
+    invoke<{ analog_output_1_2_pad: boolean }>("get_saffire_pro40_settings", { node })
+      .then((settings) => { if (!disposed) setOutputPad(settings.analog_output_1_2_pad); })
+      .catch((reason: unknown) => { if (!disposed) setError(`Output pad: ${String(reason)}`); })
+      .finally(() => { if (!disposed) setPadLoading(false); });
+    return () => { disposed = true; };
+  }, [active, node, saffirePro40]);
+
   if (!state || state.node !== node || !mixerLoaded) return <div className="matrix-state-message" role={error || mixerError ? "alert" : undefined}>{error || mixerError || "Reading monitor controls…"}</div>;
+
+  async function setOutputPadEnabled(enabled: boolean) {
+    if (padSaving) return;
+    setPadSaving(true);
+    setError("");
+    try {
+      const updated = await invoke<boolean>("set_saffire_pro40_output_pad", { node, enabled });
+      setOutputPad(updated);
+    } catch (reason) {
+      setError(`Output pad: ${reason instanceof Error ? reason.message : String(reason)}`);
+    } finally {
+      setPadSaving(false);
+    }
+  }
 
   function renderStrip(index: number, linked: boolean) {
     const indices = linked ? [index, index + 1] : [index];
@@ -256,6 +284,10 @@ export function MonitorTab({ node, active }: { node: string; active: boolean }) 
         onClick={() => send({ type: "hardware_mute", enabled: !state.hardware_mute })}>Hardware Mute</button></div>
       {state.hardware_control_available && <div className="strip-top-controls"><button type="button" aria-pressed={state.hardware_control}
         onClick={() => send({ type: "hardware_control", enabled: !state.hardware_control })}>Hardware control</button></div>}
+      {saffirePro40 && <div className="strip-top-controls"><button type="button" aria-label="Analog output 1/2 pad"
+        title="Toggle the shared analog output pad for outputs 1/2"
+        aria-pressed={outputPad ?? false} disabled={padLoading || padSaving || outputPad === null}
+        onClick={() => void setOutputPadEnabled(!outputPad)}>Pad 1/2</button></div>}
       <span className="monitor-note">GD assigns outputs to Group Dim and Hardware Mute. Per fader Dim reduces the relative level by 20%.</span>
     </aside>
   </section>;

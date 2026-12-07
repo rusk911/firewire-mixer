@@ -6,6 +6,17 @@ import { useMatrixStore, useRouterState } from "../matrixStore";
 import { mixerBusHasDestination, mixerBusTabs } from "../mixerMath";
 
 type SettingsSection = "Device" | "Mixer" | "Preset" | "Web";
+type ProFire2626Settings = {
+  hardware_volume: [boolean, boolean, boolean, boolean];
+  adat_b_mode: "adat" | "spdif";
+  standalone_mode: "ad_da" | "ad_only";
+};
+type SaffirePro40Settings = {
+  analog_output_1_2_pad: boolean;
+  optical_output_mode: "adat" | "spdif";
+};
+
+const hardwareVolumeLabels = ["1/2", "3/4", "5/6", "7/8"];
 
 const builtinPresetDescriptions: Record<string, string> = {
   "Full reset": "Disconnects all router destinations and sets every matrix cell to -Inf.",
@@ -52,6 +63,19 @@ export function SettingsTab({
   const [selectedPreset, setSelectedPreset] = useState("");
   const [presetName, setPresetName] = useState("");
   const [confirmPresetName, setConfirmPresetName] = useState<string | null>(null);
+  const [pfireSettings, setPfireSettings] = useState<ProFire2626Settings | null>(null);
+  const [pfireLoading, setPfireLoading] = useState(false);
+  const [pfireSaving, setPfireSaving] = useState(false);
+  const [pfireError, setPfireError] = useState("");
+  const [saffireSettings, setSaffireSettings] = useState<SaffirePro40Settings | null>(null);
+  const [saffireLoading, setSaffireLoading] = useState(false);
+  const [saffireSaving, setSaffireSaving] = useState(false);
+  const [saffireError, setSaffireError] = useState("");
+  const [guidCopyStatus, setGuidCopyStatus] = useState("");
+  const isProFire2626 = device.vendor_id === 0x000d6c && device.model_id === 0x000010;
+  const isSaffirePro40 = device.vendor_id === 0x00130e
+    && device.model_id !== null
+    && [0x000005, 0x000007, 0x0000de].includes(device.model_id);
   const activeRouter = routerState?.node === node ? routerState : null;
   const allBuses = mixerLoaded && matrix?.node === node && mixer ? mixerBusTabs(mixer.buses) : [];
   const buses = hideUnused && activeRouter && mixer
@@ -71,6 +95,32 @@ export function SettingsTab({
       setSelectedPreset("");
     }
   }, [presetCatalog, selectedPreset]);
+
+  useEffect(() => {
+    setPfireSettings(null);
+    setPfireError("");
+    if (!isProFire2626) return;
+    let disposed = false;
+    setPfireLoading(true);
+    invoke<ProFire2626Settings>("get_pfire2626_settings", { node })
+      .then((settings) => { if (!disposed) setPfireSettings(settings); })
+      .catch((reason: unknown) => { if (!disposed) setPfireError(String(reason)); })
+      .finally(() => { if (!disposed) setPfireLoading(false); });
+    return () => { disposed = true; };
+  }, [node, isProFire2626]);
+
+  useEffect(() => {
+    setSaffireSettings(null);
+    setSaffireError("");
+    if (!isSaffirePro40) return;
+    let disposed = false;
+    setSaffireLoading(true);
+    invoke<SaffirePro40Settings>("get_saffire_pro40_settings", { node })
+      .then((settings) => { if (!disposed) setSaffireSettings(settings); })
+      .catch((reason: unknown) => { if (!disposed) setSaffireError(String(reason)); })
+      .finally(() => { if (!disposed) setSaffireLoading(false); });
+    return () => { disposed = true; };
+  }, [node, isSaffirePro40]);
 
   useEffect(() => {
     setRemoteLink(null);
@@ -97,6 +147,67 @@ export function SettingsTab({
 
   const remoteUrl = remoteEnabled && remoteLink?.bus === bus?.index ? remoteLink.url : null;
 
+  async function savePfireSettings(settings: ProFire2626Settings) {
+    if (pfireSaving) return;
+    setPfireSaving(true);
+    setPfireError("");
+    try {
+      const updated = await invoke<ProFire2626Settings>("set_pfire2626_settings", { node, settings });
+      setPfireSettings(updated);
+    } catch (reason) {
+      setPfireError(String(reason));
+    } finally {
+      setPfireSaving(false);
+    }
+  }
+
+  async function saveSaffireSettings(settings: SaffirePro40Settings) {
+    if (saffireSaving) return;
+    setSaffireSaving(true);
+    setSaffireError("");
+    try {
+      const updated = await invoke<SaffirePro40Settings>("set_saffire_pro40_settings", { node, settings });
+      setSaffireSettings(updated);
+    } catch (reason) {
+      setSaffireError(String(reason));
+    } finally {
+      setSaffireSaving(false);
+    }
+  }
+
+  async function copyDeviceGuid() {
+    if (!device.guid) return;
+    let copied = false;
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(device.guid);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+    if (!copied) {
+      const field = document.createElement("textarea");
+      field.value = device.guid;
+      field.setAttribute("readonly", "");
+      field.style.position = "fixed";
+      field.style.left = "-9999px";
+      field.style.top = "0";
+      document.body.appendChild(field);
+      try {
+        field.focus();
+        field.select();
+        field.setSelectionRange(0, field.value.length);
+        copied = document.execCommand("copy");
+      } catch {
+        copied = false;
+      } finally {
+        field.remove();
+      }
+    }
+    setGuidCopyStatus(copied ? "GUID copied" : "Could not copy GUID");
+  }
+
   return (
     <section className="device-settings" aria-label={`${device.name} settings`}>
       <span className="eyebrow">{device.name}</span>
@@ -119,8 +230,78 @@ export function SettingsTab({
               <div><dt>Protocol</dt><dd>{device.protocol ?? "Unknown"}</dd></div>
               <div><dt>Vendor</dt><dd>{device.vendor_name ?? "Unknown"}</dd></div>
               <div><dt>Model</dt><dd>{device.model_name ?? "Unknown"}</dd></div>
-              <div><dt>GUID</dt><dd>{device.guid ?? "Unavailable"}</dd></div>
+              <div><dt>GUID</dt><dd className="device-guid">
+                <span>{device.guid ?? "Unavailable"}</span>
+                {device.guid && <button type="button" className="device-guid-copy" onClick={() => void copyDeviceGuid()}>Copy GUID</button>}
+                {guidCopyStatus && <span role="status">{guidCopyStatus}</span>}
+              </dd></div>
             </dl>
+            {isProFire2626 && (
+              <section className="pfire-settings" aria-label="ProFire 2626 settings">
+                <h2>ProFire 2626</h2>
+                {pfireError && <p className="device-settings-error" role="alert">{pfireError}</p>}
+                {pfireLoading && <p role="status">Loading device settings…</p>}
+                {pfireSettings && <>
+                  <fieldset className="pfire-hardware-volume" disabled={pfireLoading || pfireSaving}>
+                    <legend>Hardware volume knob</legend>
+                    {hardwareVolumeLabels.map((label, index) => (
+                      <label className="settings-checkbox" key={label}>
+                        <input type="checkbox" checked={pfireSettings.hardware_volume[index]}
+                          onChange={(event) => {
+                            const hardwareVolume = pfireSettings.hardware_volume.map((enabled, pair) =>
+                              pair === index ? event.currentTarget.checked : enabled,
+                            ) as ProFire2626Settings["hardware_volume"];
+                            void savePfireSettings({ ...pfireSettings, hardware_volume: hardwareVolume });
+                          }} />
+                        {label}
+                      </label>
+                    ))}
+                  </fieldset>
+                  <label className="settings-select">
+                    <span>ADAT B mode</span>
+                    <select value={pfireSettings.adat_b_mode} disabled={pfireSaving}
+                      onChange={(event) => void savePfireSettings({
+                        ...pfireSettings,
+                        adat_b_mode: event.currentTarget.value as ProFire2626Settings["adat_b_mode"],
+                      })}>
+                      <option value="adat">ADAT</option>
+                      <option value="spdif">S/PDIF</option>
+                    </select>
+                  </label>
+                  <label className="settings-select">
+                    <span>Standalone mode</span>
+                    <select value={pfireSettings.standalone_mode} disabled={pfireSaving}
+                      onChange={(event) => void savePfireSettings({
+                        ...pfireSettings,
+                        standalone_mode: event.currentTarget.value as ProFire2626Settings["standalone_mode"],
+                      })}>
+                      <option value="ad_da">AD/DA</option>
+                      <option value="ad_only">AD only</option>
+                    </select>
+                  </label>
+                </>}
+              </section>
+            )}
+            {isSaffirePro40 && (
+              <section className="saffire-settings" aria-label="Saffire PRO 40 settings">
+                <h2>Saffire PRO 40</h2>
+                {saffireError && <p className="device-settings-error" role="alert">{saffireError}</p>}
+                {saffireLoading && <p role="status">Loading device settings…</p>}
+                {saffireSettings && <>
+                  <label className="settings-select">
+                    <span>Optical output mode</span>
+                    <select value={saffireSettings.optical_output_mode} disabled={saffireSaving}
+                      onChange={(event) => void saveSaffireSettings({
+                        ...saffireSettings,
+                        optical_output_mode: event.currentTarget.value as SaffirePro40Settings["optical_output_mode"],
+                      })}>
+                      <option value="adat">ADAT</option>
+                      <option value="spdif">S/PDIF</option>
+                    </select>
+                  </label>
+                </>}
+              </section>
+            )}
           </section>
         )}
         {section === "Mixer" && (
