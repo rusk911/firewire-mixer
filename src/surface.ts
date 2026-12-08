@@ -28,7 +28,11 @@ export type SurfaceCommand = { strip: string } & (
  * Publishes the strips of the visible workspace to the control surface while this window has focus
  * and routes surface commands for those strips back to `onCommand`.
  */
-export function useControlSurface(strips: SurfaceStrip[] | null, onCommand: (command: SurfaceCommand) => void) {
+export function useControlSurface(
+  strips: SurfaceStrip[] | null,
+  onCommand: (command: SurfaceCommand) => void,
+  master: SurfaceStrip | null = null,
+) {
   const owner = useRef(crypto.randomUUID());
   const [focused, setFocused] = useState(() => document.hasFocus());
   const handler = useRef(onCommand);
@@ -56,7 +60,7 @@ export function useControlSurface(strips: SurfaceStrip[] | null, onCommand: (com
   }, []);
 
   useEffect(() => {
-    const context = focused && strips ? { strips } : null;
+    const context = focused && strips ? { strips, master } : null;
     void invoke("surface_publish", { owner: owner.current, context }).catch(() => undefined);
-  }, [focused, strips]);
+  }, [focused, strips, master]);
 }

@@ -94,7 +94,8 @@ when the mixer configuration changes.
 In **Settings → System** enable *Enable Mackie Control* and pick the MIDI port of the surface
 (e.g. `ProjectMix MIDI 1`). While a mixer window has focus, the surface drives its faders, pan,
 mute, solo and SEL. The AUX1 button switches the encoders to the aux send and Pan back to pan (both have LEDs),
-`<`/`>` bank by one channel and `<<`/`>>` by eight. The master fader is ignored. The ProjectMix
+`<`/`>` bank by one channel and `<<`/`>>` by eight. The ProjectMix master fader is ignored; on DICE devices it is bound to the master fader of the
+selected bus (the AUX1/Pan mode is forced to Pan there). The Monitor tab is not controlled. The ProjectMix
 workspace reports channel names and peak meters to the surface. It needs `libasound2-dev` to build.
 
 ## Monitor

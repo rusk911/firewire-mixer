@@ -131,6 +131,9 @@ function DbInput({ value, label, className, onChange }: {
     }} />;
 }
 
+// Length of the 270 degree dial sweep on a circle of radius 18.
+const DIAL_ARC = 84.8;
+
 function Dial({ value, min, max, label, displayLabel, valueText, onChange, centerOnDoubleClick = false, editableDb = false }: {
   value: number; min: number; max: number; label: string; displayLabel?: string; valueText: (value: number) => string; onChange: (value: number) => void; centerOnDoubleClick?: boolean; editableDb?: boolean;
 }) {
@@ -139,6 +142,9 @@ function Dial({ value, min, max, label, displayLabel, valueText, onChange, cente
   useEffect(() => { if (!drag.current) setDraft(value); }, [value]);
   const progress = Math.max(0, Math.min(1, (draft - min) / (max - min)));
   const angle = -135 + progress * 270;
+  // Centered dials (pan/balance) fill from the middle to the current position.
+  const arcStart = centerOnDoubleClick ? Math.min(progress, 0.5) : 0;
+  const arcLength = centerOnDoubleClick ? Math.abs(progress - 0.5) : progress;
 
   function update(next: number, precision = 1) {
     const clipped = Math.max(min, Math.min(max, Math.round(next * precision) / precision));
@@ -184,7 +190,7 @@ function Dial({ value, min, max, label, displayLabel, valueText, onChange, cente
       <svg viewBox="0 0 48 48" aria-hidden="true">
         <circle className="projectmix-dial-track" cx="24" cy="24" r="18" />
         <circle className="projectmix-dial-progress" cx="24" cy="24" r="18"
-          style={{ "--dial-progress": `${progress * 75.1}px` } as React.CSSProperties} />
+          style={{ "--dial-start": `${arcStart * DIAL_ARC}px`, "--dial-progress": `${arcLength * DIAL_ARC}px` } as React.CSSProperties} />
         <circle className="projectmix-dial-face" cx="24" cy="24" r="14" />
         <line className="projectmix-dial-indicator" x1="24" y1="24" x2="24" y2="12"
           transform={`rotate(${angle} 24 24)`} />
