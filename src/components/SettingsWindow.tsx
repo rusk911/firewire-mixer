@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { useEffect, useState } from "react";
 
 type SettingsState = {
@@ -14,11 +15,14 @@ function isFontSize(value: string): value is SettingsState["font_size"] {
 }
 
 export default function SettingsWindow() {
-  const [tab, setTab] = useState<"System" | "Appearance">("System");
+  const [tab, setTab] = useState<"System" | "Appearance" | "Diagnostics">("System");
   const [settings, setSettings] = useState<SettingsState | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [serverRunning, setServerRunning] = useState<boolean | null>(null);
+  const [debugLog, setDebugLog] = useState("");
+  const [debugLogLoading, setDebugLogLoading] = useState(false);
+  const [copyStatus, setCopyStatus] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -28,6 +32,37 @@ export default function SettingsWindow() {
     );
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    if (tab !== "Diagnostics") return;
+    let active = true;
+    async function refreshDebugLog() {
+      setDebugLogLoading(true);
+      try {
+        const log = await invoke<string>("get_debug_log");
+        if (active) { setDebugLog(log); setError(""); }
+      } catch (reason) {
+        if (active) setError(`Debug log: ${String(reason)}`);
+      } finally {
+        if (active) setDebugLogLoading(false);
+      }
+    }
+    void refreshDebugLog();
+    const timer = setInterval(() => void refreshDebugLog(), 1500);
+    return () => { active = false; clearInterval(timer); };
+  }, [tab]);
+
+  async function copyDebugLog() {
+    setCopyStatus("");
+    try {
+      const log = await invoke<string>("get_debug_log");
+      setDebugLog(log);
+      await writeText(log);
+      setCopyStatus("Debug log copied");
+    } catch (reason) {
+      setCopyStatus(`Copy failed: ${String(reason)}`);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -77,7 +112,7 @@ export default function SettingsWindow() {
         <h1>Settings</h1>
       </header>
       <nav className="workspace-tabs" aria-label="Application settings">
-        {(["System", "Appearance"] as const).map((name) => (
+        {(["System", "Appearance", "Diagnostics"] as const).map((name) => (
           <button key={name} type="button" aria-current={tab === name ? "page" : undefined}
             className={tab === name ? "workspace-tab is-active" : "workspace-tab"}
             onClick={() => setTab(name)}>
@@ -114,7 +149,7 @@ export default function SettingsWindow() {
             <p>Changes take effect after quitting FireMix from the tray and starting it again.</p>
             {settings?.restart_required && <p className="settings-restart" role="status">Restart FireMix to apply this change.</p>}
           </section>
-        ) : (
+        ) : tab === "Appearance" ? (
           <section aria-label="Appearance settings">
             <label className="settings-select">
               <span>Interface font size</span>
@@ -128,6 +163,24 @@ export default function SettingsWindow() {
                 <option value="large">Large</option>
               </select>
             </label>
+          </section>
+        ) : (
+          <section className="settings-diagnostics" aria-label="Diagnostics">
+            <h2>Debug log</h2>
+            <div className="settings-diagnostics-actions">
+              <button type="button" disabled={debugLogLoading || !debugLog} onClick={() => void copyDebugLog()}>
+                Copy debug log
+              </button>
+              <button type="button" disabled={debugLogLoading} onClick={() => {
+                setDebugLogLoading(true);
+                void invoke<string>("get_debug_log").then(setDebugLog, (reason: unknown) => setError(`Debug log: ${String(reason)}`))
+                  .finally(() => setDebugLogLoading(false));
+              }}>Refresh</button>
+              {copyStatus && <span role="status">{copyStatus}</span>}
+            </div>
+            <textarea className="settings-debug-log" aria-label="FireMix debug log"
+              value={debugLogLoading && !debugLog ? "Loading debug log…" : debugLog}
+              readOnly spellCheck={false} />
           </section>
         )}
       </main>

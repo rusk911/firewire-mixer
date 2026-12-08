@@ -1,3 +1,5 @@
+pub mod projectmix;
+
 use super::{DeviceFamily, DeviceFamilyDriver};
 use crate::transport::discovery::DeviceInfo;
 

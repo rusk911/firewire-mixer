@@ -1,5 +1,6 @@
 mod app;
 pub mod commands;
+pub mod debug_log;
 pub mod families;
 pub mod remote;
 pub mod settings;
@@ -8,6 +9,9 @@ pub mod transport;
 pub fn register_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
         commands::list_devices,
+        commands::get_debug_log,
+        commands::get_mixer_state,
+        commands::set_mixer_control,
         commands::get_dice_global_state,
         commands::get_dice_status,
         commands::set_dice_nickname,
@@ -49,6 +53,8 @@ pub fn register_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri
 }
 
 pub fn run(compatibility_mode: bool) {
+    debug_log::initialize();
     app::run(register_commands(tauri::Builder::default())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .manage(settings::SettingsRuntime::new(compatibility_mode)));
 }

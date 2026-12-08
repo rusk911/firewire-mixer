@@ -61,6 +61,12 @@ const HARDWARE_PROFILES: &[HardwareProfile] = &[
         protocol: "DICE",
     },
     HardwareProfile {
+        vendor_id: 0x000d6c,
+        model_id: 0x010091,
+        name: "M-Audio ProjectMix I/O",
+        protocol: "BeBoB",
+    },
+    HardwareProfile {
         vendor_id: 0x00130e,
         model_id: 0x000009,
         name: "Focusrite Saffire PRO 14",
@@ -424,5 +430,15 @@ mod tests {
             .find(|profile| profile.vendor_id == 0x00130e && profile.model_id == 0x000005);
 
         assert_eq!(profile.map(|profile| profile.name), Some("Focusrite Saffire PRO 40"));
+    }
+
+    #[test]
+    fn matches_m_audio_projectmix_io_profile() {
+        let profile = HARDWARE_PROFILES
+            .iter()
+            .find(|profile| profile.vendor_id == 0x000d6c && profile.model_id == 0x010091);
+
+        assert_eq!(profile.map(|profile| profile.name), Some("M-Audio ProjectMix I/O"));
+        assert_eq!(profile.map(|profile| profile.protocol), Some("BeBoB"));
     }
 }
