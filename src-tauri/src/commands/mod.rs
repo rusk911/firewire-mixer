@@ -2,6 +2,7 @@ use crate::families::dice_eap::{self, DiceGlobalState};
 use crate::families::dice_eap::matrix::{MatrixCellUpdate, MatrixState, MatrixStore};
 use crate::families::dice_eap::mixer::{self, MixerSessions, MixerState, RestoreStatus};
 use crate::families::dice_eap::monitor::{MonitorCommand, MonitorSessions, MonitorState};
+use crate::families::bebob::projectmix::{MixerCommand, MixerViewState, ProjectMixSessions};
 use crate::families::dice_eap::router::{self, RouterState};
 use crate::transport::discovery::{self, DeviceInfo};
 use std::sync::Arc;
@@ -32,6 +33,34 @@ pub struct LoadedPreset {
 #[tauri::command]
 pub fn list_devices() -> Result<Vec<DeviceInfo>, String> {
     discovery::list_devices()
+}
+
+#[tauri::command]
+pub fn get_debug_log() -> String {
+    crate::debug_log::contents()
+}
+
+#[tauri::command]
+pub async fn get_mixer_state(
+    sessions: State<'_, Arc<ProjectMixSessions>>,
+    node: String,
+) -> Result<MixerViewState, String> {
+    let sessions = sessions.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || sessions.access(&node, None))
+        .await
+        .map_err(|error| format!("ProjectMix state task failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn set_mixer_control(
+    sessions: State<'_, Arc<ProjectMixSessions>>,
+    node: String,
+    command: MixerCommand,
+) -> Result<MixerViewState, String> {
+    let sessions = sessions.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || sessions.access(&node, Some(command)))
+        .await
+        .map_err(|error| format!("ProjectMix control task failed: {error}"))?
 }
 
 #[tauri::command]

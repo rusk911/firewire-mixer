@@ -32,3 +32,11 @@ Uses AV/C FCP (Function Control Protocol) transactions via `hinawa::FwFcp` inste
    - Vendor ID: `0x00130e` | Model ID: `0x000003`
    - Protocol module: `firewire_bebob_protocols::focusrite::saffirepro26io`
    - Features: BridgeCo Extended Audio Subunit mixer matrix + Focusrite AV/C vendor commands (+48V phantom power, clock source, front-panel knob modes).
+
+6. **M-Audio ProjectMix I/O**
+   - Vendor ID: `0x000d6c` | Model ID: `0x010091`
+   - Protocol module: `firewire_bebob_protocols::maudio::special`
+   - Metering: analog, S/PDIF and ADAT inputs; analog, headphone and Aux outputs. DAW input meters are not provided by this protocol and are shown as unavailable.
+   - Meter magnitudes are converted logarithmically relative to the protocol's maximum; zero is displayed as silence. If reading fails, controls remain usable and the interface marks meters unavailable.
+   - Analog output Solo suppresses the other analog output only; headphone and Aux outputs remain independent. Output Mute preserves the underlying fader levels.
+   - Headphone encoders adjust their respective output pairs. The saved Level encoder mode separately adjusts DAW returns, physical inputs, analog outputs, the Aux master, or input Aux sends. The former `output_bus` setting is restored as `analog_outputs`.
