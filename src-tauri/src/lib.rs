@@ -4,6 +4,7 @@ pub mod debug_log;
 pub mod families;
 pub mod remote;
 pub mod settings;
+pub mod surface;
 pub mod transport;
 
 pub fn register_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
@@ -46,6 +47,10 @@ pub fn register_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri
         settings::set_compatibility_mode,
         settings::set_font_size,
         settings::set_websockets_enabled,
+        settings::set_mackie_enabled,
+        settings::set_mackie_device,
+        surface::list_surface_devices,
+        surface::surface_publish,
         remote::publish_remote_buses,
         remote::remote_url,
         remote::remote_server_running,

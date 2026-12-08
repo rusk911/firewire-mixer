@@ -70,6 +70,17 @@ pub fn run<R: Runtime>(builder: tauri::Builder<R>) {
                 Ok(false) => {}
                 Err(error) => eprintln!("Could not load remote server setting: {error}"),
             }
+            let surface = Arc::new(crate::surface::SurfaceManager::default());
+            app.manage(surface.clone());
+            match crate::settings::startup_mackie() {
+                Ok((true, Some(device))) => {
+                    if let Err(error) = surface.start(app.handle().clone(), &device) {
+                        eprintln!("Could not start Mackie Control: {error}");
+                    }
+                }
+                Ok(_) => {}
+                Err(error) => eprintln!("Could not load Mackie Control setting: {error}"),
+            }
             let matrix_store = Arc::new(MatrixStore::default());
             let event_app = app.handle().clone();
             matrix_store.set_meter_emitter(move |update: MeterUpdate| {

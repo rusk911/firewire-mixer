@@ -24,6 +24,8 @@ struct AppSettings {
     compatibility_mode: bool,
     font_size: FontSize,
     websockets_enabled: bool,
+    mackie_enabled: bool,
+    mackie_device: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -32,6 +34,8 @@ pub struct SettingsState {
     restart_required: bool,
     font_size: FontSize,
     websockets_enabled: bool,
+    mackie_enabled: bool,
+    mackie_device: Option<String>,
 }
 
 pub struct SettingsRuntime {
@@ -53,6 +57,8 @@ impl SettingsRuntime {
             restart_required: settings.compatibility_mode != self.startup_compatibility_mode,
             font_size: settings.font_size,
             websockets_enabled: settings.websockets_enabled,
+            mackie_enabled: settings.mackie_enabled,
+            mackie_device: settings.mackie_device,
         }
     }
 }
@@ -99,6 +105,61 @@ pub fn startup_compatibility_mode() -> Result<bool, String> {
 
 pub fn startup_websockets_enabled() -> Result<bool, String> {
     Ok(load(&settings_directory()?)?.websockets_enabled)
+}
+
+/// Returns the persisted Mackie Control settings as `(enabled, device)`.
+pub fn startup_mackie() -> Result<(bool, Option<String>), String> {
+    let settings = load(&settings_directory()?)?;
+    Ok((settings.mackie_enabled, settings.mackie_device))
+}
+
+fn update_mackie(
+    runtime: &SettingsRuntime,
+    change: impl FnOnce(&mut AppSettings),
+) -> Result<(AppSettings, SettingsState), String> {
+    let _guard = runtime.lock.lock().map_err(|error| format!("Application settings lock failed: {error}"))?;
+    let directory = settings_directory()?;
+    let mut settings = load(&directory)?;
+    change(&mut settings);
+    save(&directory, &settings)?;
+    let state = runtime.state(settings.clone());
+    Ok((settings, state))
+}
+
+fn apply_mackie<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    surface: &crate::surface::SurfaceManager,
+    settings: &AppSettings,
+) -> Result<(), String> {
+    match (&settings.mackie_enabled, &settings.mackie_device) {
+        (true, Some(device)) => surface.start(app, device),
+        _ => { surface.stop(); Ok(()) }
+    }
+}
+
+#[tauri::command]
+pub async fn set_mackie_enabled<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    runtime: State<'_, SettingsRuntime>,
+    surface: State<'_, Arc<crate::surface::SurfaceManager>>,
+    enabled: bool,
+) -> Result<SettingsState, String> {
+    let (settings, state) = update_mackie(&runtime, |settings| settings.mackie_enabled = enabled)?;
+    // The setting stays saved even if the device cannot be opened right now; the error is shown to the user.
+    apply_mackie(app, &surface, &settings)?;
+    Ok(state)
+}
+
+#[tauri::command]
+pub async fn set_mackie_device<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    runtime: State<'_, SettingsRuntime>,
+    surface: State<'_, Arc<crate::surface::SurfaceManager>>,
+    device: Option<String>,
+) -> Result<SettingsState, String> {
+    let (settings, state) = update_mackie(&runtime, |settings| settings.mackie_device = device)?;
+    apply_mackie(app, &surface, &settings)?;
+    Ok(state)
 }
 
 #[tauri::command]
@@ -164,7 +225,10 @@ mod tests {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos();
         let directory = std::env::temp_dir().join(format!("firemix-settings-{}-{nonce}", std::process::id()));
         assert_eq!(load(&directory).expect("missing settings"), AppSettings::default());
-        let enabled = AppSettings { compatibility_mode: true, font_size: FontSize::Large, websockets_enabled: true };
+        let enabled = AppSettings {
+            compatibility_mode: true, font_size: FontSize::Large, websockets_enabled: true,
+            mackie_enabled: true, mackie_device: Some("hw:0,0,0".to_owned()),
+        };
         save(&directory, &enabled).expect("save settings");
         assert_eq!(load(&directory).expect("load settings"), enabled);
         save(&directory, &AppSettings::default()).expect("disable settings");
