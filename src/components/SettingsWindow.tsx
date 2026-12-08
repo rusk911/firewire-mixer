@@ -8,7 +8,11 @@ type SettingsState = {
   restart_required: boolean;
   font_size: "small" | "medium" | "large";
   websockets_enabled: boolean;
+  mackie_enabled: boolean;
+  mackie_device: string | null;
 };
+
+type SurfaceDevice = { id: string; name: string };
 
 function isFontSize(value: string): value is SettingsState["font_size"] {
   return value === "small" || value === "medium" || value === "large";
@@ -23,6 +27,22 @@ export default function SettingsWindow() {
   const [debugLog, setDebugLog] = useState("");
   const [debugLogLoading, setDebugLogLoading] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
+  const [surfaceDevices, setSurfaceDevices] = useState<SurfaceDevice[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    async function refresh() {
+      try {
+        const devices = await invoke<SurfaceDevice[]>("list_surface_devices");
+        if (active) setSurfaceDevices(devices);
+      } catch (reason) {
+        if (active) setError(`MIDI devices: ${String(reason)}`);
+      }
+    }
+    void refresh();
+    const timer = setInterval(() => void refresh(), 3000);
+    return () => { active = false; clearInterval(timer); };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -91,6 +111,20 @@ export default function SettingsWindow() {
     }
   }
 
+  async function updateMackie(command: "set_mackie_enabled" | "set_mackie_device", args: Record<string, unknown>) {
+    setSaving(true);
+    setError("");
+    try {
+      setSettings(await invoke<SettingsState>(command, args));
+    } catch (reason) {
+      setError(`Mackie Control: ${String(reason)}`);
+      // The setting is saved even when the device cannot be opened, so refresh what is shown.
+      invoke<SettingsState>("get_app_settings").then(setSettings, () => undefined);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function setFontSize(size: SettingsState["font_size"]) {
     setSaving(true);
     setError("");
@@ -138,6 +172,23 @@ export default function SettingsWindow() {
             </label>
             <p>Allows anyone on the local network to control shared mixer buses without authentication.</p>
             {settings?.websockets_enabled && serverRunning === false && <p role="alert">Remote server is not running. Disable and enable it again to retry.</p>}
+            <label className="settings-checkbox">
+              <input type="checkbox" checked={settings?.mackie_enabled ?? false}
+                disabled={!settings || saving}
+                onChange={(event) => void updateMackie("set_mackie_enabled", { enabled: event.currentTarget.checked })} />
+              <span>Enable Mackie Control</span>
+            </label>
+            <label className="settings-select">
+              <span>Control surface</span>
+              <select value={settings?.mackie_device ?? ""} disabled={!settings || saving}
+                onChange={(event) => void updateMackie("set_mackie_device", { device: event.currentTarget.value || null })}>
+                <option value="">None</option>
+                {settings?.mackie_device && !surfaceDevices.some((device) => device.id === settings.mackie_device)
+                  && <option value={settings.mackie_device}>{settings.mackie_device} (not detected)</option>}
+                {surfaceDevices.map((device) => <option key={device.id} value={device.id}>{device.name} ({device.id})</option>)}
+              </select>
+            </label>
+            <p>Lets a Mackie Control compatible MIDI surface drive the faders, pan, aux sends, mute and solo of the focused mixer window.</p>
             <label className="settings-checkbox">
               <input type="checkbox" checked={settings?.compatibility_mode ?? false}
                 disabled={!settings || saving}

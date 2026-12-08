@@ -20,6 +20,7 @@ glib = "0.20"
 hinawa = "0.12"
 firewire-dice-protocols = { git = "https://github.com/alsa-project/snd-firewire-ctl-services", rev = "7654d40cb0e62426e460c0b94605e2a4b506d6bb" }
 firewire-bebob-protocols = { git = "https://github.com/alsa-project/snd-firewire-ctl-services", rev = "7654d40cb0e62426e460c0b94605e2a4b506d6bb" }
+alsa = "0.12.1"
 
 [build-dependencies]
 tauri-build = { version = "=2.7.6", features = [] }

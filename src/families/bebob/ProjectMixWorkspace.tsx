@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { Headphones } from "lucide-react";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useControlSurface, type SurfaceCommand, type SurfaceStrip } from "../../surface";
 import type { DeviceInfo } from "../../types";
 
 interface MixerInput {
@@ -311,8 +312,8 @@ function EditableLabel({ value, fallback, label, onSave }: { value: string; fall
     }} />;
 }
 
-function InputPairStrip({ input, buses, onCommand }: {
-  input: MixerInput; buses: MixerBus[]; onCommand: (key: string, command: MixerCommand) => void;
+function InputPairStrip({ input, buses, selected, onCommand }: {
+  input: MixerInput; buses: MixerBus[]; selected: boolean; onCommand: (key: string, command: MixerCommand) => void;
 }) {
   const { id, label, linked, levels_db, aux_send_db, pan, balance, pan_available: panAvailable } = input;
   const linkedGain = averageDb(levels_db);
@@ -329,7 +330,7 @@ function InputPairStrip({ input, buses, onCommand }: {
     onCommand(`pan-${id}-${side ?? "linked"}`, { type: "input_pan", input: id, side, value: nextPan / 100 });
   }
 
-  return <article className={`projectmix-input-strip${linked ? " is-linked" : " is-split"}`}>
+  return <article className={`projectmix-input-strip${linked ? " is-linked" : " is-split"}${selected ? " is-selected" : ""}`}>
     <header className="projectmix-strip-heading">
       <strong>{label}</strong>
     </header>
@@ -437,7 +438,7 @@ function OutputStrip({ output, onCommand }: {
 }
 
 const MemoInputPairStrip = memo(InputPairStrip, (previous, next) =>
-  previous.onCommand === next.onCommand && JSON.stringify(previous.input) === JSON.stringify(next.input)
+  previous.onCommand === next.onCommand && previous.selected === next.selected && JSON.stringify(previous.input) === JSON.stringify(next.input)
   && JSON.stringify(previous.buses) === JSON.stringify(next.buses));
 const MemoOutputStrip = memo(OutputStrip, (previous, next) =>
   previous.onCommand === next.onCommand && JSON.stringify(previous.output) === JSON.stringify(next.output));
@@ -509,6 +510,60 @@ function ProjectMixMixer({ node }: { node: string }) {
   sendRef.current = send;
   const sendStable = useCallback((key: string, command: MixerCommand) => sendRef.current(key, command), []);
 
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  // A split pair exposes one surface strip per fader ("<id>:<side>"); mute and solo stay shared by the pair.
+  const surfaceStrips = useMemo<SurfaceStrip[] | null>(() => state && state.inputs.flatMap((input) => {
+    const base = { muted: input.muted, solo: input.solo, selected: input.id === selectedId };
+    const name = input.custom_label ?? input.label;
+    if (input.linked) {
+      return [{
+        ...base, id: String(input.id), name,
+        fader_db: displayDb(averageDb(input.levels_db)),
+        pan: input.pan_available ? input.balance : null,
+        aux_db: displayDb(averageDb(input.aux_send_db)),
+        meter_db: input.meter_db ? Math.max(...input.meter_db) : null,
+      }];
+    }
+    return [0, 1].map((side) => ({
+      ...base, id: `${input.id}:${side}`,
+      name: input.side_labels?.[side] ?? `${name} ${side === 0 ? "L" : "R"}`,
+      fader_db: displayDb(input.levels_db[side]),
+      pan: input.pan_available ? input.pan[side] : null,
+      aux_db: displayDb(input.aux_send_db[side]),
+      meter_db: input.meter_db?.[side] ?? null,
+    }));
+  }), [state, selectedId]);
+
+  useControlSurface(surfaceStrips, (command: SurfaceCommand) => {
+    const [inputId, sideText] = command.strip.split(":");
+    const input = state?.inputs.find((candidate) => String(candidate.id) === inputId);
+    if (!input) return;
+    const id = input.id;
+    const side = input.linked || sideText === undefined ? null : Number(sideText);
+    const key = side ?? "linked";
+    const db = (value: number) => (value <= -60 ? null : value);
+    switch (command.type) {
+      case "fader":
+        sendRef.current(`gain-${id}-${key}`, { type: "input_gain", input: id, side, value_db: db(command.value_db) });
+        break;
+      case "aux":
+        sendRef.current(`send-${id}-${key}`, { type: "aux_send", input: id, side, value_db: db(command.value_db) });
+        break;
+      case "pan":
+        if (input.pan_available) sendRef.current(`pan-${id}-${key}`, { type: "input_pan", input: id, side, value: command.value });
+        break;
+      case "mute":
+        sendRef.current(`mute-${id}`, { type: "mute", input: id, enabled: command.enabled });
+        break;
+      case "solo":
+        sendRef.current(`solo-${id}`, { type: "solo", input: id, enabled: command.enabled });
+        break;
+      case "select":
+        setSelectedId(id);
+        break;
+    }
+  });
+
   if (!state) return <div className="projectmix-state" role={error ? "alert" : undefined}>{error || "Connecting to ProjectMix I/O…"}</div>;
 
   return <section className="projectmix-mixer" aria-label="ProjectMix mixer">
@@ -516,7 +571,8 @@ function ProjectMixMixer({ node }: { node: string }) {
     <div className="projectmix-input-bank">
       <div className="projectmix-bank-heading"><strong>INPUTS</strong><span>{state.inputs.length * 2} channels · {state.inputs.length} stereo pairs</span></div>
       <div className="projectmix-input-scroll">
-        {state.inputs.map((input) => <MemoInputPairStrip key={input.id} input={input} buses={state.buses} onCommand={sendStable} />)}
+        {state.inputs.map((input) => <MemoInputPairStrip key={input.id} input={input} buses={state.buses} selected={input.id === selectedId}
+          onCommand={sendStable} />)}
       </div>
     </div>
     <aside className="projectmix-output-bank" aria-label="Aux and output masters">
