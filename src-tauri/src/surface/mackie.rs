@@ -120,6 +120,7 @@ fn db_text(db: f32, prefix: &str) -> String {
 #[derive(Default)]
 struct Sent {
     faders: [Option<u16>; CHANNELS],
+    master_fader: Option<u16>,
     leds: HashMap<u8, bool>,
     rings: [Option<u8>; CHANNELS],
     meters: [Option<u8>; CHANNELS],
@@ -132,6 +133,7 @@ struct Surface {
     active: bool,
     owner: String,
     strips: Vec<SurfaceStrip>,
+    master: Option<SurfaceStrip>,
     bank: usize,
     aux_mode: bool,
     holds: HashMap<(String, &'static str), Instant>,
@@ -140,6 +142,11 @@ struct Surface {
 }
 
 impl Surface {
+    /// Aux sends exist only when the published strips provide them.
+    fn aux_available(&self) -> bool {
+        self.strips.iter().any(|strip| strip.aux_db.is_some())
+    }
+
     fn max_bank(&self) -> usize {
         self.strips.len().saturating_sub(CHANNELS)
     }
@@ -148,6 +155,7 @@ impl Surface {
         let Some(context) = context else {
             if self.owner == owner {
                 self.active = false;
+                self.master = None;
                 for strip in &mut self.strips {
                     strip.meter_db = None;
                 }
@@ -163,6 +171,14 @@ impl Surface {
             HashMap::new()
         };
         self.holds.retain(|_, until| *until > now);
+        let mut master = context.master;
+        if let Some(master) = &mut master {
+            let held = self.holds.contains_key(&(master.id.clone(), "fader"));
+            if let (true, Some(old)) = (held && same_owner, self.master.as_ref()) {
+                master.fader_db = old.fader_db;
+            }
+        }
+        self.master = master;
         let mut strips = context.strips;
         for strip in &mut strips {
             let Some(old) = previous.get(&strip.id) else { continue };
@@ -184,6 +200,10 @@ impl Surface {
         self.active = true;
         self.strips = strips;
         self.bank = self.bank.min(self.max_bank());
+        if self.aux_mode && !self.aux_available() {
+            self.aux_mode = false;
+            self.sent = Sent::default();
+        }
     }
 
     fn hold(&mut self, id: &str, field: &'static str, now: Instant) {
@@ -204,6 +224,17 @@ impl Surface {
                 if (db - strip.fader_db).abs() > f32::EPSILON {
                     strip.fader_db = db;
                     let id = strip.id.clone();
+                    self.hold(&id, "fader", now);
+                    actions.push((id, SurfaceAction::Fader { value_db: db }));
+                }
+            }
+            Midi::PitchBend { channel, value } if usize::from(channel) == CHANNELS => {
+                let Some(master) = self.master.as_mut() else { return actions };
+                let db = fader_db(value);
+                self.sent.master_fader = Some(fader_position(db));
+                if (db - master.fader_db).abs() > f32::EPSILON {
+                    master.fader_db = db;
+                    let id = master.id.clone();
                     self.hold(&id, "fader", now);
                     actions.push((id, SurfaceAction::Fader { value_db: db }));
                 }
@@ -278,7 +309,7 @@ impl Surface {
             let max_bank = self.max_bank();
             let previous = (self.bank, self.aux_mode);
             match note {
-                NOTE_AUX1 => self.aux_mode = true,
+                NOTE_AUX1 => self.aux_mode = self.aux_available(),
                 NOTE_PAN => self.aux_mode = false,
                 NOTE_BANK_LEFT => self.bank = self.bank.saturating_sub(CHANNELS),
                 NOTE_BANK_RIGHT => self.bank = (self.bank + CHANNELS).min(max_bank),
@@ -337,6 +368,13 @@ impl Surface {
                 (true, None) => String::new(),
                 (false, _) => db_text(strip.fader_db, ""),
             })));
+        }
+        if let Some(master) = &self.master {
+            let position = fader_position(master.fader_db);
+            if self.sent.master_fader != Some(position) {
+                self.sent.master_fader = Some(position);
+                out.extend([0xE0 | CHANNELS as u8, (position & 0x7F) as u8, (position >> 7) as u8]);
+            }
         }
         let aux_mode = self.aux_mode;
         for (note, on) in [(NOTE_AUX1, aux_mode), (NOTE_PAN, !aux_mode)] {
@@ -428,7 +466,7 @@ mod tests {
     fn surface(count: usize) -> Surface {
         let mut surface = Surface::default();
         let strips = (0..count).map(|index| strip(&index.to_string())).collect();
-        surface.apply_context("w".to_owned(), Some(SurfaceContext { strips }), Instant::now());
+        surface.apply_context("w".to_owned(), Some(SurfaceContext { strips, ..SurfaceContext::default() }), Instant::now());
         surface
     }
 
@@ -487,6 +525,19 @@ mod tests {
     }
 
     #[test]
+    fn master_fader_and_aux_gating() {
+        let mut surface = surface(2);
+        let mut master = strip("master");
+        master.aux_db = None;
+        let strips = vec![SurfaceStrip { aux_db: None, ..strip("0") }];
+        let context = SurfaceContext { strips, master: Some(master) };
+        surface.apply_context("w".to_owned(), Some(context), Instant::now());
+        assert_eq!(feed(&mut surface, &[0xE8, 0x7F, 0x7F]), vec![("master".to_owned(), SurfaceAction::Fader { value_db: 0.0 })]);
+        feed(&mut surface, &[0x90, NOTE_AUX1, 0x7F]);
+        assert!(!surface.aux_mode, "aux is unavailable without aux sends");
+    }
+
+    #[test]
     fn inactive_surface_ignores_input() {
         let mut surface = surface(4);
         surface.apply_context("w".to_owned(), None, Instant::now());
@@ -497,7 +548,7 @@ mod tests {
     fn held_values_survive_stale_context() {
         let mut surface = surface(2);
         feed(&mut surface, &[0xE0, 0x7F, 0x7F]);
-        let stale = SurfaceContext { strips: vec![strip("0"), strip("1")] };
+        let stale = SurfaceContext { strips: vec![strip("0"), strip("1")], master: None };
         surface.apply_context("w".to_owned(), Some(stale), Instant::now());
         assert_eq!(surface.strips[0].fader_db, 0.0);
         assert_eq!(surface.strips[1].fader_db, -10.0);

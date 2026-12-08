@@ -382,8 +382,8 @@ textarea,
 .projectmix-dial { width: 30px; height: 30px; cursor: ns-resize; touch-action: none; }
 .projectmix-dial:focus-visible { outline: 2px solid #e5a678; outline-offset: 2px; }
 .projectmix-dial svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.projectmix-dial-track { fill: none; stroke: #53675b; stroke-width: 4; stroke-dasharray: 75.1 113.1; transform: rotate(135deg); transform-origin: center; }
-.projectmix-dial-progress { fill: none; stroke: #dc9a70; stroke-width: 4; stroke-dasharray: var(--dial-progress) 113.1; transform: rotate(135deg); transform-origin: center; }
+.projectmix-dial-track { fill: none; stroke: #53675b; stroke-width: 4; stroke-dasharray: 84.8 113.1; transform: rotate(135deg); transform-origin: center; }
+.projectmix-dial-progress { fill: none; stroke: #dc9a70; stroke-width: 4; stroke-dasharray: 0 var(--dial-start, 0px) var(--dial-progress) 113.1; transform: rotate(135deg); transform-origin: center; }
 .projectmix-dial-face { fill: #263832; stroke: #819187; stroke-width: 1; }
 .projectmix-dial-indicator { stroke: #f0c2a2; stroke-width: 2; stroke-linecap: round; }
 .projectmix-dial-control output, .projectmix-dial-control .projectmix-db-input { color: #d9e3dc; font-family: "IBM Plex Mono", monospace; font-size: calc(7px * var(--font-scale, 1)); white-space: nowrap; }
@@ -579,6 +579,7 @@ textarea,
 
 .mixer-strip { flex: 1 0 82px; }
 .mixer-strip.is-stereo { flex-basis: 110px; }
+.mixer-strip.is-selected { box-shadow: inset 0 0 0 2px #7fd6a8; }
 .mixer-master {
   grid-template-rows: 31px 27px 28px minmax(80px, 1fr) 22px 63px;
   padding-inline: 10px;

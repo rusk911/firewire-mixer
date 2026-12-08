@@ -34,6 +34,9 @@ pub struct SurfaceStrip {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct SurfaceContext {
     pub strips: Vec<SurfaceStrip>,
+    /// Bound to the surface master fader; when absent the master fader does nothing.
+    #[serde(default)]
+    pub master: Option<SurfaceStrip>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

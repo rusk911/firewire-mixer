@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
+import { useControlSurface, type SurfaceCommand, type SurfaceStrip } from "../../../surface";
 import type { DeviceInfo, RouterPort, RouterState } from "../../../types";
 import { channelPeak, masterPeaks, mixerBusHasDestination, mixerBusTabs, mixerInputIsConnected } from "../mixerMath";
 import { matrixStore, useMatrixStore, useRouterState } from "../matrixStore";
@@ -339,6 +340,58 @@ export function MixerTab({ active, device, node, hideUnused = false }: {
   const [editingBus, setEditingBus] = useState<number | null>(null);
   const [busName, setBusName] = useState("");
   const router = routerState?.node === node ? routerState : null;
+  const [selectedCol, setSelectedCol] = useState<number | null>(null);
+
+  const surface = mixer && matrix && mixerLoaded && active ? (() => {
+    const tabs = mixerBusTabs(mixer.buses);
+    const visible = hideUnused && router ? tabs.filter((tab) => mixerBusHasDestination(router, mixer, tab.index)) : tabs;
+    const row = (visible.find((tab) => tab.index === selectedRow) ?? visible[0])?.index;
+    const bus = row === undefined ? undefined : mixer.buses[row];
+    if (row === undefined || !bus) return null;
+    const busStereo = bus.stereo && !!mixer.buses[row + 1];
+    const strips: SurfaceStrip[] = [];
+    bus.channels.forEach((channel, col) => {
+      if (col > 0 && bus.channels[col - 1].stereo) return;
+      const linked = channel.stereo && !!bus.channels[col + 1];
+      if (hideUnused && router && !mixerInputIsConnected(router, col, linked)) return;
+      const names = matrix.column_labels;
+      const sourceLabel = linked ? `${names[col]} / ${names[col + 1]}` : names[col];
+      const peaks = (linked ? [col, col + 1] : [col]).map((input, index) => channelPeak(
+        matrixStore.getInputPeak(input), channel, bus, col, busStereo && linked && index === 1 ? 1 : 0,
+      )).filter((peak): peak is number => peak !== null);
+      strips.push({
+        id: String(col), name: channel.label ?? sourceLabel,
+        fader_db: channel.fader_db ?? MIN_DB,
+        pan: busStereo ? channel.pan : null,
+        aux_db: null,
+        muted: channel.muted, solo: channel.solo, selected: selectedCol === col,
+        meter_db: peaks.length ? Math.max(...peaks) : null,
+      });
+    });
+    const master: SurfaceStrip = {
+      id: "master", name: "Master", fader_db: bus.master_db ?? MIN_DB, pan: null, aux_db: null,
+      muted: false, solo: false, selected: false, meter_db: null,
+    };
+    return { row, strips, master };
+  })() : null;
+
+  useControlSurface(surface?.strips ?? null, (command: SurfaceCommand) => {
+    if (!surface) return;
+    const { row } = surface;
+    const db = (value: number) => (value <= MIN_DB ? null : value);
+    if (command.strip === "master") {
+      if (command.type === "fader") matrixStore.updateBus(row, { master_db: db(command.value_db) });
+      return;
+    }
+    const col = Number(command.strip);
+    switch (command.type) {
+      case "fader": matrixStore.updateChannel(row, col, { fader_db: db(command.value_db) }); break;
+      case "pan": matrixStore.updateChannel(row, col, { pan: command.value }); break;
+      case "mute": matrixStore.updateChannel(row, col, { muted: command.enabled }); break;
+      case "solo": matrixStore.updateChannel(row, col, { solo: command.enabled }); break;
+      case "select": setSelectedCol(col); break;
+    }
+  }, surface?.master ?? null);
 
   useEffect(() => {
     if (!active) return;
@@ -411,7 +464,7 @@ export function MixerTab({ active, device, node, hideUnused = false }: {
               );
             });
             return (
-              <article className={`mixer-strip${linked ? " is-stereo" : ""}`} key={col}>
+              <article className={`mixer-strip${linked ? " is-stereo" : ""}${selectedCol === col ? " is-selected" : ""}`} key={col}>
                 <SourceSelector node={node} router={router} col={col} stereo={linked} label={sourceLabel} onError={setRouteError} />
                 <div className="strip-top-controls">
                   <button type="button" title="Stereo link" aria-label={`Stereo link ${sourceLabel}`} aria-pressed={linked}
