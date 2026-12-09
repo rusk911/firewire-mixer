@@ -188,7 +188,7 @@ export default function SettingsWindow() {
                 {surfaceDevices.map((device) => <option key={device.id} value={device.id}>{device.name} ({device.id})</option>)}
               </select>
             </label>
-            <p>Lets a Mackie Control compatible MIDI surface drive the faders, pan, aux sends, mute and solo of the focused mixer window.</p>
+            <p>Lets a Mackie Control compatible MIDI surface drive the faders, pan, aux sends, mute and solo of the last focused mixer window, even in the background.</p>
             <label className="settings-checkbox">
               <input type="checkbox" checked={settings?.compatibility_mode ?? false}
                 disabled={!settings || saving}

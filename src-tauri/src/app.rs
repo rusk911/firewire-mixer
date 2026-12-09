@@ -416,9 +416,12 @@ fn open_mixer_window<R: Runtime>(app: &AppHandle<R>, node_path: &str) {
             let sessions = app.state::<Arc<MixerSessions>>().inner().clone();
             let monitor = app.state::<Arc<MonitorSessions>>().inner().clone();
             let status = app.state::<Arc<RestoreStatus>>().inner().clone();
+            let surface = app.state::<Arc<crate::surface::SurfaceManager>>().inner().clone();
+            let label = label.clone();
             let node_path = node_path.to_owned();
             window.on_window_event(move |event| {
                 if matches!(event, WindowEvent::Destroyed) {
+                    surface.release_window(&label);
                     remote.forget(&node_path);
                     matrix_store.stop_peak_polling(&node_path);
                     let store = matrix_store.clone();

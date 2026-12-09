@@ -25,8 +25,8 @@ export type SurfaceCommand = { strip: string } & (
 );
 
 /**
- * Publishes the strips of the visible workspace to the control surface while this window has focus
- * and routes surface commands for those strips back to `onCommand`.
+ * Publishes the visible workspace to the control surface. Focus selects a mixer,
+ * but losing focus does not release it.
  */
 export function useControlSurface(
   strips: SurfaceStrip[] | null,
@@ -50,17 +50,25 @@ export function useControlSurface(
 
   useEffect(() => {
     const id = owner.current;
-    const unlisten = listen<SurfaceCommand & { owner: string }>("surface-command", ({ payload }) => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void listen<SurfaceCommand & { owner: string }>("surface-command", ({ payload }) => {
       if (payload.owner === id) handler.current(payload);
-    });
+    }).then((stop) => {
+      if (disposed) stop();
+      else unlisten = stop;
+    }, (error: unknown) => console.error("Could not listen for surface commands:", error));
     return () => {
-      void unlisten.then((stop) => stop());
-      void invoke("surface_publish", { owner: id, context: null }).catch(() => undefined);
+      disposed = true;
+      unlisten?.();
+      void invoke("surface_publish", { owner: id, context: null, focused: false })
+        .catch((error: unknown) => console.error("Could not release control surface:", error));
     };
   }, []);
 
   useEffect(() => {
-    const context = focused && strips ? { strips, master } : null;
-    void invoke("surface_publish", { owner: owner.current, context }).catch(() => undefined);
+    const context = strips ? { strips, master } : null;
+    void invoke("surface_publish", { owner: owner.current, context, focused })
+      .catch((error: unknown) => console.error("Could not publish control surface context:", error));
   }, [focused, strips, master]);
 }
