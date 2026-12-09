@@ -1,5 +1,5 @@
 //! Hardware-agnostic control-surface support. The frontend publishes a generic
-//! [`SurfaceContext`] for the focused window/tab and receives [`SurfaceCommand`]s back.
+//! [`SurfaceContext`] for the selected mixer window/tab and receives [`SurfaceCommand`]s back.
 
 mod mackie;
 mod midi;
@@ -68,11 +68,18 @@ struct Running {
     handle: std::thread::JoinHandle<()>,
 }
 
+#[derive(Clone)]
+struct PublishedContext {
+    window: String,
+    owner: String,
+    context: SurfaceContext,
+}
+
 #[derive(Default)]
 pub struct SurfaceManager {
     running: Mutex<Option<Running>>,
     // Remembered so a worker restarted with another device starts with the current context.
-    last_context: Mutex<Option<(String, SurfaceContext)>>,
+    last_context: Mutex<Option<PublishedContext>>,
 }
 
 impl SurfaceManager {
@@ -83,8 +90,9 @@ impl SurfaceManager {
                 crate::debug_log::record("ERROR", "surface", format!("could not emit surface command: {error}"));
             }
         })?;
-        if let Some((owner, context)) = self.last_context.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() {
-            let _ = sender.send(WorkerMessage::Context { owner, context: Some(context) });
+        let last = self.last_context.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(published) = last.as_ref() {
+            Self::send_context(&sender, published.owner.clone(), Some(published.context.clone()));
         }
         *self.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Running { sender, handle });
         Ok(())
@@ -102,17 +110,36 @@ impl SurfaceManager {
         self.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_some()
     }
 
-    fn publish(&self, owner: String, context: Option<SurfaceContext>) {
-        {
-            let mut last = self.last_context.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            match &context {
-                Some(context) => *last = Some((owner.clone(), context.clone())),
-                None if last.as_ref().is_some_and(|(current, _)| *current == owner) => *last = None,
-                None => {}
-            }
+    fn send_context(sender: &Sender<WorkerMessage>, owner: String, context: Option<SurfaceContext>) {
+        if let Err(error) = sender.send(WorkerMessage::Context { owner, context }) {
+            crate::debug_log::record("ERROR", "surface", format!("could not publish surface context: {error}"));
         }
+    }
+
+    fn publish(&self, window: String, owner: String, context: Option<SurfaceContext>, focused: bool) {
+        let mut last = self.last_context.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let is_owner = last.as_ref().is_some_and(|current| current.owner == owner && current.window == window);
+        match &context {
+            Some(context) if focused || is_owner || last.is_none() => {
+                *last = Some(PublishedContext { window, owner: owner.clone(), context: context.clone() });
+            }
+            None if is_owner => *last = None,
+            _ => return,
+        }
+        // Keep context selection and worker messages in the same order across windows.
         if let Some(running) = self.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref() {
-            let _ = running.sender.send(WorkerMessage::Context { owner, context });
+            Self::send_context(&running.sender, owner, context);
+        }
+    }
+
+    pub(crate) fn release_window(&self, window: &str) {
+        let mut last = self.last_context.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if last.as_ref().is_some_and(|current| current.window == window) {
+            if let Some(published) = last.take()
+                && let Some(running) = self.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref()
+            {
+                Self::send_context(&running.sender, published.owner, None);
+            }
         }
     }
 }
@@ -123,10 +150,82 @@ pub fn list_surface_devices() -> Result<Vec<SurfaceDevice>, String> {
 }
 
 #[tauri::command]
-pub fn surface_publish(
+pub fn surface_publish<R: Runtime>(
+    window: tauri::WebviewWindow<R>,
     manager: State<'_, std::sync::Arc<SurfaceManager>>,
     owner: String,
     context: Option<SurfaceContext>,
+    focused: bool,
 ) {
-    manager.publish(owner, context);
+    manager.publish(window.label().to_owned(), owner, context, focused);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    fn context(name: &str) -> SurfaceContext {
+        SurfaceContext {
+            strips: vec![SurfaceStrip { name: name.to_owned(), ..SurfaceStrip::default() }],
+            ..SurfaceContext::default()
+        }
+    }
+
+    fn publish(manager: &SurfaceManager, window: &str, owner: &str, name: &str, focused: bool) {
+        manager.publish(window.to_owned(), owner.to_owned(), Some(context(name)), focused);
+    }
+
+    #[test]
+    fn background_updates_keep_owner_and_focused_mixer_takes_over() {
+        let manager = SurfaceManager::default();
+        publish(&manager, "first", "a", "initial", true);
+        publish(&manager, "first", "a", "background update", false);
+        publish(&manager, "second", "b", "other background", false);
+        {
+            let last = manager.last_context.lock().unwrap();
+            let last = last.as_ref().unwrap();
+            assert_eq!(last.owner, "a");
+            assert_eq!(last.context, context("background update"));
+        }
+
+        publish(&manager, "second", "b", "focused", true);
+        publish(&manager, "first", "a", "stale update", false);
+        manager.publish("first".into(), "a".into(), None, false);
+        let last = manager.last_context.lock().unwrap();
+        let last = last.as_ref().unwrap();
+        assert_eq!(last.owner, "b");
+        assert_eq!(last.context, context("focused"));
+    }
+
+    #[test]
+    fn closing_only_the_owning_window_releases_surface_and_notifies_worker() {
+        let manager = SurfaceManager::default();
+        let (sender, receiver) = mpsc::channel();
+        *manager.running.lock().unwrap() = Some(Running {
+            sender,
+            handle: std::thread::spawn(|| {}),
+        });
+        publish(&manager, "first", "a", "initial", true);
+        assert!(matches!(receiver.try_recv(), Ok(WorkerMessage::Context { owner, context: Some(_) }) if owner == "a"));
+
+        manager.release_window("second");
+        assert!(receiver.try_recv().is_err());
+        manager.release_window("first");
+        assert!(matches!(receiver.try_recv(), Ok(WorkerMessage::Context { owner, context: None }) if owner == "a"));
+        assert!(manager.last_context.lock().unwrap().is_none());
+        publish(&manager, "second", "b", "available", false);
+        assert!(matches!(receiver.try_recv(), Ok(WorkerMessage::Context { owner, context: Some(_) }) if owner == "b"));
+        manager.stop();
+    }
+
+    #[test]
+    fn releasing_workspace_clears_only_matching_owner() {
+        let manager = SurfaceManager::default();
+        publish(&manager, "first", "a", "initial", true);
+        manager.publish("second".into(), "a".into(), None, false);
+        assert!(manager.last_context.lock().unwrap().is_some());
+        manager.publish("first".into(), "a".into(), None, false);
+        assert!(manager.last_context.lock().unwrap().is_none());
+    }
 }
