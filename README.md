@@ -1,7 +1,9 @@
 # FireMix (Modern Linux FireWire Audio Interface Mixer)
 Mixer for firewire audio interfaces
 ![FireMix main DICE EAP interface](img/main-mixer.png)
-
+![FireMix matrix DICE EAP interface](img/matrix.png)
+![FireMix router DICE EAP interface](img/router.png)
+![FireMix Saffire PRO 40 monitor tab](img/saffire_pro_40.png)
 ![FireMix main ProjectMix interface](img/projectmix.png)
 
 ## Ubuntu Build Dependencies
