@@ -1,0 +1,36 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Date: Sun, 13 Dec 2026 18:09:34 +0000
+MD5Sum:
+ c92722614a19c4f15f4a9aac926712c6               38 Release
+ 9d4a452922f0d59fbae59d86d28c0414              443 main/binary-amd64/Packages
+ d35f4c1c55951396bdad03aef84f1c1c              349 main/binary-amd64/Packages.gz
+SHA1:
+ ffb60fc5d8e3c3c10c233b39892bf2cdbd8b2e4a               38 Release
+ 4552a018e6aabbd6cf248e7b8c6ab94c844edbaa              443 main/binary-amd64/Packages
+ e8b8cb250cb891227fd115ab637c5456403d433c              349 main/binary-amd64/Packages.gz
+SHA256:
+ 6a1a50cc9820de4a0c2a077f4b2e838b20ccce63bd450e2f7d329d49a9ba5866               38 Release
+ bfb42011ae028249a56ea6d3b1a242e2eff8d050182f3e47a9b2f405b877b5eb              443 main/binary-amd64/Packages
+ 346a644321a2956c27d21f18882f632a3c3cd25884129dde022dbc85e711eba9              349 main/binary-amd64/Packages.gz
+SHA512:
+ 14e684296654e50c85dc7c2204b2bf9cd9be4a23cede8af6f06fa9d959b637636a0b7f97846aaac990a70036db4d32c0bd245876d92392eef1956b505b8805d1               38 Release
+ b4086bcb12137aa2cc9bd773534e7f4b80aa6497be971b6956397eaa22ff92b4a9521333f4dd700ea71ced733b317037e0b3404ed884ddb0bead32d5b099e9f9              443 main/binary-amd64/Packages
+ 6cdf3a7195a99c623d772b2c3bba8a59e6247f8e178e014c5f8adc80781a5dc2a807b2ab3e7ca5876c9e9b4f5d5252851ddfb60a4fe3db65c1b47e65960b1035              349 main/binary-amd64/Packages.gz
+-----BEGIN PGP SIGNATURE-----
+
+iQIzBAEBCgAdFiEEMkQIUmJOUy6jlSQNyJ0FYZtI3qEFAmse314ACgkQyJ0FYZtI
+3qEtJw/9EarsfxYTSxoCSD472LwdGO6DIqeVZMiGtU13cMSdFOWt7dL375JLQF6d
+GAU6NKDX6I/4vX0N+aIe0ytW4sxEHaBkeMgf1uv+FeEcv4RezqlEwbirDj26TU8P
+CkCzFxfX2Zc9RqQ7e/nkScMjt3n7epUBQdpsljmOGh7SusGT9422rQOvSQJ7edt5
+nihHdzl2EctUrW7JhmYiGowrPN5VCYuTbs5wt9N61FQOKC2khq+9hDNpVJR8wj1i
+misJzGB74yel17ZnQ5BxXm1uSdr4T07ppTLXM5YLp2J6IvD2wYsJjzfSwkHqrUWQ
+FuBJ5voKbHCgQwEK+0K/Q7WXW47YOLcLUt75LRPXJEwKcuurS43WLmakEmA7Ili5
+6osTDT9TM8//QAlrfdS39ECpD6+Nz2Icrf/2KGgzUW/Qn1/57AxWADProFCFERWP
+Cl2VSufG0Z+Rc0X02uAwEz8uwZKgCkwlif7XNfTETrzIGRmL2meA33jXZUn1CHF2
+E9KEhxOq5EQnMNjzSPB7ZeIRiHO9+7ZsW7Y6SJHrmWQDv6jv/XfjviXm/9QfhqiV
+7Uj2w/UU1Y1C8hlHUtdZeOLLXQ5Yep+4f8qpRg5H3qPyHS1dhLkcmLOcKQ6i/FGH
+0Z/TSjZti9FVOIHXigUxSa/o+4FBrlf163HkpVCHstMgcuR3LYo=
+=EJMf
+-----END PGP SIGNATURE-----
