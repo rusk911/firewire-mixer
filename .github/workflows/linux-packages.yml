@@ -97,7 +97,7 @@ jobs:
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.sources
           sudo rm -f /etc/apt/sources.list.d/packages-microsoft-prod.list
           sudo rm -f /etc/apt/sources.list.d/packages-microsoft-prod.sources
-          
+
       - name: Install APT repository tools
         run: |
           sudo apt-get update
@@ -121,7 +121,7 @@ jobs:
           dpkg-scanpackages --multiversion pool/ > dists/stable/main/binary-amd64/Packages
           gzip -k -f dists/stable/main/binary-amd64/Packages
           
-          apt-ftparchive release dists/stable > dists/stable/Release
+          apt-ftparchive -o APT::FTPArchive::Release::Origin="Firewire Mixer" -o APT::FTPArchive::Release::Label="Firewire Mixer" -o APT::FTPArchive::Release::Suite="stable" -o APT::FTPArchive::Release::Codename="stable" -o APT::FTPArchive::Release::Architectures="amd64" -o APT::FTPArchive::Release::Components="main" release dists/stable > dists/stable/Release
           gpg --batch --yes -abs -o dists/stable/Release.gpg dists/stable/Release
           gpg --batch --yes --clearsign -o dists/stable/InRelease dists/stable/Release
 

@@ -6,6 +6,55 @@ Mixer for firewire audio interfaces
 ![FireMix Saffire PRO 40 monitor tab](img/saffire_pro_40.png)
 ![FireMix main ProjectMix interface](img/projectmix.png)
 
+## Download
+
+You can download the latest version of Firewire Mixer from the [GitHub Releases](https://github.com/rusk911/firewire-mixer/releases) page.
+
+## Installation (Ubuntu / Debian)
+
+Firewire Mixer provides an APT repository for easy installation and updates.
+
+Add the repository and install the application using the following commands:
+
+```bash
+# Install required dependencies
+sudo apt update
+sudo apt install -y curl gnupg
+
+# Create the keyrings directory
+sudo install -d -m 0755 /etc/apt/keyrings
+
+# Download and install the repository signing key
+curl -fsSL https://rusk911.github.io/firewire-mixer/firemix-archive-keyring.gpg \
+  | sudo tee /etc/apt/keyrings/firemix.gpg > /dev/null
+
+# Set key permissions
+sudo chmod 644 /etc/apt/keyrings/firemix.gpg
+
+# Add the APT repository
+echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/firemix.gpg] https://rusk911.github.io/firewire-mixer stable main" \
+  | sudo tee /etc/apt/sources.list.d/firemix.list
+
+# Update package lists
+sudo apt update
+
+# Install Firewire Mixer
+sudo apt install firemix
+```
+
+### Updating
+
+Once installed, Firewire Mixer can be updated along with your other system packages:
+
+```bash
+sudo apt update
+sudo apt upgrade
+```
+
+### Supported Architecture
+
+- `amd64` (x86_64)
+
 ## Ubuntu Build Dependencies
 
 Install the system packages required to build the Tauri application:
