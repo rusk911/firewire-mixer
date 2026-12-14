@@ -24,7 +24,7 @@ Now you can switch to Mixer tab. You will see 10 tabs - per each output. Click S
 
 ![FireMix usage 1 Mixer](img/usage_1_mixer.png)
 
-If you have a wifi router, connect PC to the router and all your cell phones to same router's WiFi. Then click on tray icon, choose Settings and enable websockets server on System tab. Now you can open Settings -> Web tab on mixer window, choose a bus you want to open on mobile phone and point phone's camera to QR code below. Phone camera app should recognize the QR code and show a button to open URL in your phone's browser. Alternatively you can yse one of your phones hot spot.
+If you have a wifi router, connect PC to the router and all your cell phones to same router's WiFi. Then click on tray icon, choose Settings and enable websockets server on System tab. Now you can open Settings -> Web tab on mixer window, choose a bus you want to open on mobile phone and point phone's camera to QR code below. Phone camera app should recognize the QR code and show a button to open URL in your phone's browser. Alternatively you can use one of your phones hot spot.
 
 ![FireMix usage 1 Settings Web](img/usage_1_settings_web.png)
 
