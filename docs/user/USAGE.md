@@ -20,7 +20,7 @@ Then switch to Settings tab and choose Mixer subsection. Push "Hide unused" butt
 
 ![FireMix usage 1 Settings Mixer](img/usage_1_settings_mixer.png)
 
-Now you can switch to Mixer tab. You will see 10 tabs - per each output. Click Stereo button in master section and first tab will be combined with the next tab. Then switch to next mono tab and do same until you see 5 tabs above faders which are now 5 stereo buses. Now you can label your buses by doubleclick on tabs. Then choose what input channels will be stereo by clicking on stereo button on a channel stripe. It will be combined with next tab. Now you can label input channels by typing in text fields below channel faders. Now repeat same layout for all remaining tabs.
+Now you can switch to Mixer tab. You will see 10 tabs - per each output. Click Stereo button in master section and first tab will be combined with the next tab. Then switch to next mono tab and do same until you see 5 tabs above faders which are now 5 stereo buses. Now you can label your buses by doubleclick on tabs. Then choose what input channels will be stereo by clicking on stereo button on a channel stripe. It will be combined with next stripe to a stereo channel. Now you can label input channels by typing in text fields below channel faders. Now repeat same layout for all remaining tabs.
 
 ![FireMix usage 1 Mixer](img/usage_1_mixer.png)
 
