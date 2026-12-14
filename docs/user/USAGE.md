@@ -38,3 +38,5 @@ Best practice is to start your personal mix from all faders around -12 db. Use p
 Open your DAW with backing track and point master bus to Jack ports 1 and 2 and your click track to Jack port 3. All daws do it in different way, so read your DAW documentation.
 
 Connect all your Jack input ports to DAW tracks and you can record all inputs separately while your monitor mixes will work directly on hardware without any latency.
+
+If you have shared rehearsal room and want to share hardware with other bands, you can save mixer preset per band on Settings -> Preset tab, then reload it on next rehearsal.
