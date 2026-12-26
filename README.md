@@ -55,6 +55,40 @@ sudo apt upgrade
 
 - `amd64` (x86_64)
 
+## Installation (Arch Linux)
+
+Firewire Mixer provides a signed `pacman` repository containing both `firemix` and its `libhinawa-git` dependency (which is installed automatically).
+
+Add the repository signing key and repository entry, then install the package:
+
+```bash
+# Download, import, and locally sign the repository signing key
+curl -fsSL https://rusk911.github.io/firewire-mixer/archlinux/firemix-archive-keyring.asc \
+  -o /tmp/firemix-archive-keyring.asc
+sudo pacman-key --add /tmp/firemix-archive-keyring.asc
+sudo pacman-key --lsign-key "$(gpg --show-keys --with-colons /tmp/firemix-archive-keyring.asc | awk -F: '$1 == "fpr" { print $10; exit }')"
+rm -f /tmp/firemix-archive-keyring.asc
+
+# Add the repository to /etc/pacman.conf
+printf '\n[firemix]\nServer = https://rusk911.github.io/firewire-mixer/archlinux/$arch\n' \
+  | sudo tee -a /etc/pacman.conf
+
+# Sync package databases and install Firewire Mixer (including libhinawa-git)
+sudo pacman -Syu firemix
+```
+
+### Updating
+
+Once installed, Firewire Mixer and `libhinawa-git` update alongside your other system packages:
+
+```bash
+sudo pacman -Syu
+```
+
+### Supported Architecture
+
+- `x86_64`
+
 ## Ubuntu Build Dependencies
 
 Install the system packages required to build the Tauri application:

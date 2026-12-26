@@ -52,19 +52,86 @@ jobs:
             src-tauri/target/release/bundle/deb/*.deb
           if-no-files-found: error
 
+  build-arch:
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+
+    steps:
+      - name: Update system and install build dependencies
+        run: |
+          pacman -Syu --noconfirm
+          pacman -S --noconfirm --needed \
+            base-devel git sudo nodejs npm rust \
+            webkit2gtk-4.1 xdotool librsvg libayatana-appindicator \
+            alsa-lib openssl pkgconf
+          sed -E -i '/^OPTIONS=/ s/(^|[[:space:]\(])debug([[:space:]\)])/\1!debug\2/' /etc/makepkg.conf
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Prepare build user
+        run: |
+          useradd --create-home builder
+          printf 'builder ALL=(ALL) NOPASSWD: ALL\n' > /etc/sudoers.d/builder
+          mkdir -p "$GITHUB_WORKSPACE/arch-packages"
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+
+      - name: Build and install libhinawa-git from AUR
+        run: |
+          sudo -u builder bash -lc '
+            set -euo pipefail
+            rm -rf /tmp/libhinawa-git
+            git clone https://aur.archlinux.org/libhinawa-git.git /tmp/libhinawa-git
+            cd /tmp/libhinawa-git
+            PKGDEST="$1" makepkg --syncdeps --noconfirm --install
+          ' _ "$GITHUB_WORKSPACE/arch-packages"
+
+      - name: Build Arch Linux package
+        run: |
+          test -f PKGBUILD || {
+            echo "::error::PKGBUILD is required at the repository root."
+            exit 1
+          }
+          pkgver="$(grep -E '^pkgver=' PKGBUILD | head -n1 | cut -d= -f2)"
+          expected_ver="${GITHUB_REF_NAME#v}"
+          if [[ "$GITHUB_REF" == refs/tags/v* && "$pkgver" != "$expected_ver" ]]; then
+            echo "::error::PKGBUILD pkgver ($pkgver) does not match tag version ($expected_ver)."
+            exit 1
+          fi
+          sudo -u builder bash -lc '
+            set -euo pipefail
+            cd "$1"
+            PKGDEST="$1/arch-packages" makepkg --syncdeps --noconfirm --cleanbuild
+          ' _ "$GITHUB_WORKSPACE"
+
+      - name: Upload Arch Linux packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: firemix-archlinux-packages
+          path: |
+            arch-packages/*.pkg.tar.zst
+            !arch-packages/*-debug-*.pkg.tar.zst
+          if-no-files-found: error
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, build-arch]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
 
     steps:
-      - name: Download packages
+      - name: Download Linux packages
         uses: actions/download-artifact@v4
         with:
           name: firemix-linux-packages
           path: packages
+
+      - name: Download Arch Linux packages
+        uses: actions/download-artifact@v4
+        with:
+          name: firemix-archlinux-packages
+          path: packages/arch
 
       - name: Publish packages to GitHub Release
         uses: softprops/action-gh-release@v2
@@ -72,7 +139,12 @@ jobs:
           files: |
             packages/**/*.AppImage
             packages/**/*.deb
+            packages/**/*.pkg.tar.zst
+
   publish-apt:
+    concurrency:
+      group: gh-pages-repository
+      cancel-in-progress: false
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-24.04
@@ -108,28 +180,125 @@ jobs:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
         run: |
           echo "$GPG_PRIVATE_KEY" | gpg --batch --import
+
       - name: Update APT repository
         run: |
+          set -euo pipefail
           mkdir -p gh-pages/pool/main
           mkdir -p gh-pages/dists/stable/main/binary-amd64
-          
+
           cp packages/deb/*.deb gh-pages/pool/main/
-          
+
           cd gh-pages
-          gpg --armor --export > firemix-archive-keyring.gpg
-          
+          gpg --batch --yes --armor --export > firemix-archive-keyring.gpg
+
           dpkg-scanpackages --multiversion pool/ > dists/stable/main/binary-amd64/Packages
           gzip -k -f dists/stable/main/binary-amd64/Packages
-          
+
           apt-ftparchive -o APT::FTPArchive::Release::Origin="Firewire Mixer" -o APT::FTPArchive::Release::Label="Firewire Mixer" -o APT::FTPArchive::Release::Suite="stable" -o APT::FTPArchive::Release::Codename="stable" -o APT::FTPArchive::Release::Architectures="amd64" -o APT::FTPArchive::Release::Components="main" release dists/stable > dists/stable/Release
           gpg --batch --yes -abs -o dists/stable/Release.gpg dists/stable/Release
           gpg --batch --yes --clearsign -o dists/stable/InRelease dists/stable/Release
 
       - name: Commit and push to gh-pages
         run: |
+          set -euo pipefail
           cd gh-pages
           git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@https://github.com"
-          git add .
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add pool dists firemix-archive-keyring.gpg
+          if git diff --cached --quiet; then
+            echo "No APT repository changes to commit."
+            exit 0
+          fi
           git commit -m "Update APT repository for ${{ github.ref_name }}"
+          git push
+
+  publish-arch:
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && needs.build-arch.result == 'success' }}
+    needs: [build-arch, publish-apt]
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    permissions:
+      contents: write
+    concurrency:
+      group: gh-pages-repository
+      cancel-in-progress: false
+
+    steps:
+      - name: Install Arch repository tools
+        run: |
+          pacman -Syu --noconfirm
+          pacman -S --noconfirm --needed git gnupg
+
+      - name: Download Arch Linux packages
+        uses: actions/download-artifact@v4
+        with:
+          name: firemix-archlinux-packages
+          path: packages
+
+      - name: Checkout gh-pages
+        uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: gh-pages
+
+      - name: Import GPG key
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
+          GPG_KEY_ID="$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')"
+          test -n "$GPG_KEY_ID"
+          echo "GPG_KEY_ID=$GPG_KEY_ID" >> "$GITHUB_ENV"
+
+      - name: Update Arch Linux repository
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          REPO_DIR="$GITHUB_WORKSPACE/gh-pages/archlinux/x86_64"
+          mkdir -p "$REPO_DIR"
+
+          new_pkgs=()
+          for src_pkg in "$GITHUB_WORKSPACE/packages"/*.pkg.tar.zst; do
+            pkg_name="$(basename "$src_pkg")"
+            cp "$src_pkg" "$REPO_DIR/$pkg_name"
+            gpg --batch --yes --detach-sign --no-armor \
+              -u "$GPG_KEY_ID" "$REPO_DIR/$pkg_name"
+            new_pkgs+=("$pkg_name")
+          done
+
+          if [ "${#new_pkgs[@]}" -eq 0 ]; then
+            echo "::error::No .pkg.tar.zst packages found to publish."
+            exit 1
+          fi
+
+          cd "$REPO_DIR"
+          repo-add --remove --sign --include-sigs --key "$GPG_KEY_ID" \
+            firemix.db.tar.gz "${new_pkgs[@]}"
+
+          # GitHub Pages does not serve symlinks; replace them with real copies.
+          for link in firemix.db firemix.db.sig firemix.files firemix.files.sig; do
+            if [ -L "$link" ]; then
+              target="$(readlink "$link")"
+              rm -f "$link"
+              cp "$target" "$link"
+            fi
+          done
+
+          gpg --batch --yes --armor --export "$GPG_KEY_ID" > ../firemix-archive-keyring.asc
+
+      - name: Commit and push to gh-pages
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE/gh-pages"
+          cd "$GITHUB_WORKSPACE/gh-pages"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add archlinux
+          if git diff --cached --quiet; then
+            echo "No Arch Linux repository changes to commit."
+            exit 0
+          fi
+          git commit -m "Update Arch Linux repository for ${{ github.ref_name }}"
           git push
