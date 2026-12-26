@@ -63,7 +63,7 @@ jobs:
           pacman -S --noconfirm --needed \
             base-devel git sudo nodejs npm rust \
             webkit2gtk-4.1 xdotool librsvg libayatana-appindicator \
-            alsa-lib openssl pkgconf
+            alsa-lib openssl pkgconf glib2-devel
           sed -E -i '/^OPTIONS=/ s/(^|[[:space:]\(])debug([[:space:]\)])/\1!debug\2/' /etc/makepkg.conf
 
       - name: Check out repository
