@@ -17,16 +17,16 @@ Package: firemix
 Version: 0.1.7
 Architecture: amd64
 Maintainer: firemix
-Installed-Size: 18798
+Installed-Size: 18860
 Depends: libhinawa4, libayatana-appindicator3-1, libwebkit2gtk-4.1-0, libgtk-3-0
 Conflicts: fire-mix
 Replaces: fire-mix
 Provides: fire-mix
 Filename: pool/main/firemix_0.1.7_amd64.deb
-Size: 3829536
-MD5sum: f7411b97b6fb6ba816dad89ea8d92871
-SHA1: e33b87445b713de32d18ff49f44eb1bc9a791ed2
-SHA256: 01b6036653ad8de79c999a8ccebb5cd9e1f94f8631fa20b7d903a50e08174573
+Size: 3825628
+MD5sum: b4e0e294d4e44508d0f50d11baf49158
+SHA1: 8845a508a7b69bdfa6ed8ca3aaa0af1edc902efe
+SHA256: 064a0e1e6f3a80e11d5364e2624e4d27c6232f3b621c2cdeb8cd5d3145375ced
 Priority: optional
 Description: (none)
  (none)
