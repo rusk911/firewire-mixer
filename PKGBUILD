@@ -1,5 +1,5 @@
 pkgname=firemix
-pkgver=0.1.7
+pkgver=0.2.1
 pkgrel=1
 pkgdesc="FireMix - Firewire Mixer"
 arch=('x86_64')
