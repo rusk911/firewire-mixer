@@ -581,7 +581,6 @@ textarea,
 .mixer-strip.is-stereo { flex-basis: 110px; }
 .mixer-strip.is-selected { box-shadow: inset 0 0 0 2px #7fd6a8; }
 .mixer-master {
-  grid-template-rows: 31px 27px 28px minmax(80px, 1fr) 22px 63px;
   padding-inline: 10px;
   border-right: 0;
   border-left: 2px solid #a2684c;
@@ -671,10 +670,17 @@ textarea,
 .monitor-note { color: #9cad9f; font-size: calc(10px * var(--font-scale, 1)); line-height: 1.4; }
 .monitor-fader-disabled { opacity: 0.45; }
 .monitor-strip .strip-actions button:disabled { opacity: 0.35; cursor: default; }
-.master-heading { display: grid; min-width: 0; gap: 2px; }
-.master-heading span { color: #e3a782; font-size: calc(9px * var(--font-scale, 1)); font-weight: 700; }
-.master-heading strong { overflow: hidden; color: #f0eee3; font-size: calc(10px * var(--font-scale, 1)); text-overflow: ellipsis; white-space: nowrap; }
-.master-footer { align-self: end; overflow: hidden; color: #a6b5aa; font-size: calc(9px * var(--font-scale, 1)); text-overflow: ellipsis; white-space: nowrap; }
+.master-footer {
+  height: 26px;
+  overflow: hidden;
+  color: #e3a782;
+  font-size: calc(9px * var(--font-scale, 1));
+  font-weight: 700;
+  line-height: 26px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .device-settings {
   height: 100%;
   overflow: auto;

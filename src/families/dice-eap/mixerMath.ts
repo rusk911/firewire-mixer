@@ -1,4 +1,4 @@
-import type { MatrixState, MixerBus, MixerChannel, MixerState, RouterState } from "../../types";
+import type { MatrixState, MixerBus, MixerChannel, MixerState, RouterDestination, RouterPort, RouterState } from "../../types";
 
 export type Gain = number | null;
 
@@ -40,6 +40,102 @@ export function mixerBusHasDestination(router: RouterState, mixer: MixerState, r
   return outputIds.some((outputId) =>
     outputId !== undefined && router.destinations.some((destination) => destination.source_id === outputId),
   );
+}
+
+export interface BusDestinationSelection {
+  outputId: string | undefined;
+  partnerOutputId: string | undefined;
+  destinations: RouterDestination[];
+  ports: RouterPort[];
+  pairs: RouterPort[];
+  selected: string;
+  assigned: RouterDestination[];
+}
+
+export function busDestinationSelection(
+  router: RouterState | null,
+  row: number,
+  stereo: boolean,
+): BusDestinationSelection {
+  const outputId = router?.matrix_output_port_ids[row];
+  const partnerOutputId = stereo ? router?.matrix_output_port_ids[row + 1] : undefined;
+  const destinations = router?.destinations ?? [];
+  const ports = destinations.map((destination) => destination.port);
+  const pairs = ports.filter(
+    (port) => port.stereo_partner_id && ports.some((candidate) => candidate.id === port.stereo_partner_id),
+  );
+  const leftAssigned = outputId ? destinations.filter((destination) => destination.source_id === outputId) : [];
+  const rightAssigned = partnerOutputId
+    ? destinations.filter((destination) => destination.source_id === partnerOutputId)
+    : [];
+  const assigned = [...leftAssigned, ...rightAssigned];
+
+  let selected = "";
+  if (stereo) {
+    if (leftAssigned.length === 0 && rightAssigned.length === 0) {
+      selected = "";
+    } else if (
+      leftAssigned.length === 1
+      && rightAssigned.length === 1
+      && pairs.some(
+        (port) => port.id === leftAssigned[0].port.id && port.stereo_partner_id === rightAssigned[0].port.id,
+      )
+    ) {
+      selected = leftAssigned[0].port.id;
+    } else {
+      selected = "__custom__";
+    }
+  } else if (leftAssigned.length === 0) {
+    selected = "";
+  } else if (leftAssigned.length === 1) {
+    selected = leftAssigned[0].port.id;
+  } else {
+    selected = "__custom__";
+  }
+
+  return { outputId, partnerOutputId, destinations, ports, pairs, selected, assigned };
+}
+
+export function busDestinationRouteUpdates(
+  router: RouterState,
+  row: number,
+  stereo: boolean,
+  value: string,
+): { destinationId: string; sourceId: string | null }[] {
+  const { outputId, partnerOutputId, destinations, ports, assigned } = busDestinationSelection(router, row, stereo);
+  if (!outputId) return [];
+
+  const targetIds = new Set<string>();
+  const updates: { destinationId: string; sourceId: string | null }[] = [];
+  const currentSource = (destinationId: string) =>
+    destinations.find((destination) => destination.port.id === destinationId)?.source_id ?? null;
+
+  if (value) {
+    const port = ports.find((candidate) => candidate.id === value);
+    if (!port) return [];
+    const partnerId = stereo ? port.stereo_partner_id : null;
+    if (stereo && (!partnerOutputId || !partnerId || !ports.some((candidate) => candidate.id === partnerId))) {
+      return [];
+    }
+    targetIds.add(value);
+    if (currentSource(value) !== outputId) {
+      updates.push({ destinationId: value, sourceId: outputId });
+    }
+    if (stereo && partnerOutputId && partnerId) {
+      targetIds.add(partnerId);
+      if (currentSource(partnerId) !== partnerOutputId) {
+        updates.push({ destinationId: partnerId, sourceId: partnerOutputId });
+      }
+    }
+  }
+
+  for (const destination of assigned) {
+    if (!targetIds.has(destination.port.id)) {
+      updates.push({ destinationId: destination.port.id, sourceId: null });
+    }
+  }
+
+  return updates;
 }
 
 export function panGain(pan: number, side: "left" | "right"): Gain {

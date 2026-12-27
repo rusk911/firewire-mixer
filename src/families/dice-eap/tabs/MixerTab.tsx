@@ -3,7 +3,15 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore, type CSSPrope
 import { createPortal } from "react-dom";
 import { useControlSurface, type SurfaceCommand, type SurfaceStrip } from "../../../surface";
 import type { DeviceInfo, RouterPort, RouterState } from "../../../types";
-import { channelPeak, masterPeaks, mixerBusHasDestination, mixerBusTabs, mixerInputIsConnected } from "../mixerMath";
+import {
+  busDestinationRouteUpdates,
+  busDestinationSelection,
+  channelPeak,
+  masterPeaks,
+  mixerBusHasDestination,
+  mixerBusTabs,
+  mixerInputIsConnected,
+} from "../mixerMath";
 import { matrixStore, useMatrixStore, useRouterState } from "../matrixStore";
 
 const MIN_DB = -60;
@@ -329,6 +337,58 @@ function SourceSelector({ node, router, col, stereo, label, onError }: {
   );
 }
 
+function DestinationSelector({ node, router, row, stereo, label, onError }: {
+  node: string; router: RouterState | null; row: number; stereo: boolean; label: string; onError: (message: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const { outputId, ports, pairs, selected } = busDestinationSelection(router, row, stereo);
+
+  async function change(value: string) {
+    if (!outputId || !router) return;
+    const updates = busDestinationRouteUpdates(router, row, stereo, value);
+    if (updates.length === 0) return;
+    setBusy(true);
+    try {
+      for (const update of updates) {
+        const updated = await invoke<RouterState>("set_route", {
+          node,
+          destinationId: update.destinationId,
+          sourceId: update.sourceId,
+        });
+        matrixStore.setRouterState(updated);
+      }
+      matrixStore.persist();
+      onError("");
+    } catch (reason) {
+      onError(reason instanceof Error ? reason.message : String(reason));
+      try {
+        matrixStore.setRouterState(await invoke<RouterState>("get_router_state", { node }));
+        matrixStore.persist();
+      } catch (refreshError) {
+        onError(`${String(reason)}; ${String(refreshError)}`);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <select aria-label={`Destination for ${label}`} className="strip-source" disabled={!outputId || busy}
+      value={selected} title={label} onChange={(event) => void change(event.currentTarget.value)}>
+      <option value="">Disconnected</option>
+      {selected === "__custom__" && <option value="__custom__" disabled>Custom destination</option>}
+      {sourceGroups(stereo ? pairs : ports).map(([group, entries]) => (
+        <optgroup key={group} label={group}>
+          {entries.map((port) => {
+            const partner = stereo ? ports.find((candidate) => candidate.id === port.stereo_partner_id) : undefined;
+            return <option key={port.id} value={port.id}>{partner ? `${port.label} / ${partner.label}` : port.label}</option>;
+          })}
+        </optgroup>
+      ))}
+    </select>
+  );
+}
+
 export function MixerTab({ active, device, node, hideUnused = false }: {
   active: boolean; device: DeviceInfo; node: string; hideUnused?: boolean;
 }) {
@@ -493,7 +553,7 @@ export function MixerTab({ active, device, node, hideUnused = false }: {
           })}
         </div>
         <aside className={`mixer-master${stereo ? " is-stereo" : ""}`} aria-label="Master">
-          <div className="master-heading"><span>MASTER</span><strong>{tabs.find((tab) => tab.index === row)?.label}</strong></div>
+          <DestinationSelector node={node} router={router} row={row} stereo={stereo} label={selectedTab.label} onError={setRouteError} />
           <div className="strip-top-controls">
             <button type="button" title="Stereo bus link" aria-pressed={stereo} disabled={row + 1 >= mixer.buses.length || (!stereo && !!mixer.buses[row + 1]?.stereo)}
               onClick={() => matrixStore.setBusStereo(row, !stereo)}>Stereo</button>
@@ -504,7 +564,8 @@ export function MixerTab({ active, device, node, hideUnused = false }: {
             <PeakMeter levels={masterLevels} label="Master level" />
           </div>
           <output className="strip-value">{displayDb(bus.master_db)}</output>
-          <div className="master-footer">{device.nickname || device.name}</div>
+          <div aria-hidden="true" />
+          <div className="master-footer">MASTER</div>
         </aside>
       </div>
     </section>
