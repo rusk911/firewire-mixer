@@ -209,6 +209,7 @@ export function createMixerState(matrix: MatrixState): MixerState {
       master_db: 0,
       channels: row.map((gain) => ({
         label: null,
+        label_color: null,
         stereo: false,
         fader_db: gain === null ? null : Math.max(-59.9, Math.min(6, gain)),
         pan: 0,

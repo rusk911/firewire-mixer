@@ -604,8 +604,62 @@ textarea,
 }
 
 .strip-label-input { text-align: center; }
+.strip-label-input.has-label-color {
+  background: var(--label-bg);
+  color: var(--label-fg);
+  border-color: rgba(255, 255, 255, 0.28);
+  border-color: color-mix(in srgb, var(--label-bg) 70%, var(--label-fg));
+}
 .strip-source:focus,
 .strip-label-input:focus { border-color: #e58b60; }
+.label-color-menu {
+  position: fixed;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px;
+  overflow-y: auto;
+  border: 1px solid #506159;
+  border-radius: 5px;
+  outline: none;
+  background: #13201c;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+}
+.label-color-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 3px;
+  cursor: pointer;
+  font: inherit;
+  font-size: calc(10px * var(--font-scale, 1));
+  font-weight: 600;
+  text-align: left;
+}
+.label-color-option.is-active,
+.label-color-option:hover {
+  outline: 2px solid #e58b60;
+  outline-offset: -1px;
+}
+.label-color-option.is-selected {
+  border-color: #f6ede2;
+}
+.label-color-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.label-color-check {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 700;
+}
 .strip-top-controls,
 .strip-actions { display: flex; min-width: 0; gap: 3px; }
 .strip-top-controls button,

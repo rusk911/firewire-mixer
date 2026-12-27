@@ -223,6 +223,8 @@ impl MixerSessions {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct MixerChannel {
 	pub label: Option<String>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub label_color: Option<String>,
 	pub stereo: bool,
 	pub fader_db: Option<f32>,
 	pub pan: f32,
@@ -329,6 +331,7 @@ impl DeviceSnapshot {
 					!(-1.0..=1.0).contains(&channel.pan)
 						|| channel.fader_db.is_some_and(|db| !db.is_finite() || !(-60.0..=12.0).contains(&db))
 						|| !channel.compensation_db.is_finite()
+						|| channel.label_color.as_deref().is_some_and(|color| !crate::label_colors::is_valid_label_color(color))
 						|| channel.matrix_overrides.iter().flatten().any(|db| !db.is_finite())
 						|| (channel.stereo && (channel_index + 1 >= bus.channels.len()
 							|| (channel_index > 0 && bus.channels[channel_index - 1].stereo)))
@@ -546,6 +549,7 @@ fn disabled_mixer(matrix: &[Vec<u16>]) -> MixerState {
 			master_db: None,
 			channels: row.iter().map(|_| MixerChannel {
 				label: None,
+				label_color: None,
 				stereo: false,
 				fader_db: None,
 				pan: 0.0,
@@ -567,6 +571,7 @@ fn monitoring_mixer(matrix: &[Vec<u16>]) -> MixerState {
 			master_db: Some(0.0),
 			channels: row.iter().enumerate().map(|(channel_index, _)| MixerChannel {
 				label: None,
+				label_color: None,
 				stereo: false,
 				fader_db: (channel_index == row_index).then_some(0.0),
 				pan: 0.0,
@@ -737,7 +742,7 @@ mod tests {
 			mixer: MixerState { buses: vec![MixerBus {
 				label: None, stereo: false, master_db: Some(0.0),
 				channels: vec![MixerChannel {
-					label: None, stereo: false, fader_db: None, pan: 0.0,
+					label: None, label_color: None, stereo: false, fader_db: None, pan: 0.0,
 					muted: false, solo: false, pfm: false, compensation_db: 0.0, matrix_overrides: [None, None],
 				}; 2],
 			}] },
@@ -837,6 +842,23 @@ mod tests {
 	}
 
 	#[test]
+	fn label_colors_round_trip_and_invalid_colors_are_rejected() {
+		let mut saved = snapshot();
+		let json = serde_json::to_string(&saved).unwrap();
+		assert!(!json.contains("label_color"));
+		assert_eq!(serde_json::from_str::<DeviceSnapshot>(&json).unwrap(), saved);
+
+		saved.mixer.buses[0].channels[0].label_color = Some("amber".to_owned());
+		saved.validate(&saved.guid, saved.vendor_id, saved.model_id).unwrap();
+		let serialized = serde_json::to_string(&saved).unwrap();
+		let restored: DeviceSnapshot = serde_json::from_str(&serialized).unwrap();
+		assert_eq!(restored.mixer.buses[0].channels[0].label_color.as_deref(), Some("amber"));
+
+		saved.mixer.buses[0].channels[0].label_color = Some("not-a-color".to_owned());
+		assert!(saved.validate(&saved.guid, saved.vendor_id, saved.model_id).is_err());
+	}
+
+	#[test]
 	fn built_in_mixer_states_disable_every_cell_or_create_unity_diagonal() {
 		let dimensions = vec![vec![0; 3]; 3];
 		let disabled = disabled_mixer(&dimensions);
@@ -918,7 +940,7 @@ mod tests {
 		let mixer = MixerState { buses: matrix.gains.iter().map(|row| MixerBus {
 			label: None, stereo: false, master_db: Some(0.0),
 			channels: row.iter().map(|gain| MixerChannel {
-				label: None, stereo: false, fader_db: gain.map(|db| db.clamp(-59.9, 12.0)), pan: 0.0,
+				label: None, label_color: None, stereo: false, fader_db: gain.map(|db| db.clamp(-59.9, 12.0)), pan: 0.0,
 				muted: false, solo: false, pfm: false, compensation_db: 0.0, matrix_overrides: [None, None],
 			}).collect(),
 		}).collect() };
