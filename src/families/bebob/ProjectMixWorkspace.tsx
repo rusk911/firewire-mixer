@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { Headphones } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChannelLabelInput } from "../../components/ChannelLabelInput";
 import { useControlSurface, type SurfaceCommand, type SurfaceStrip } from "../../surface";
 import type { DeviceInfo } from "../../types";
 
@@ -10,6 +11,8 @@ interface MixerInput {
   label: string;
   custom_label: string | null;
   side_labels: [string | null, string | null];
+  label_color: string | null;
+  side_label_colors: [string | null, string | null];
   levels_db: (number | null)[];
   meter_db: [number, number] | null;
   aux_send_db: (number | null)[];
@@ -63,6 +66,7 @@ interface MixerViewState {
 type MixerCommand =
   | { type: "input_gain" | "aux_send"; input: number; side: number | null; value_db: number | null }
   | { type: "input_label"; input: number; side: number | null; label: string | null }
+  | { type: "input_label_color"; input: number; side: number | null; color: string | null }
   | { type: "input_pan"; input: number; side: number | null; value: number }
   | { type: "bus_assignment"; input: number; bus: number; enabled: boolean }
   | { type: "mute" | "solo" | "stereo_link"; input: number; enabled: boolean }
@@ -290,34 +294,6 @@ function ChannelFader({ valueDb, label, meterLevels, onChange }: {
   </div>;
 }
 
-function EditableLabel({ value, fallback, label, onSave }: { value: string; fallback: string; label: string; onSave: (value: string) => void }) {
-  const [draft, setDraft] = useState(value);
-  const latestDraft = useRef(value);
-  const editing = useRef(false);
-  const cancelled = useRef(false);
-  useEffect(() => {
-    if (!editing.current) {
-      latestDraft.current = value;
-      setDraft(value);
-    }
-  }, [value]);
-
-  return <input className="strip-label-input" aria-label={label} value={draft} title={value}
-    onFocus={() => { editing.current = true; cancelled.current = false; }}
-    onChange={(event) => { latestDraft.current = event.currentTarget.value; setDraft(latestDraft.current); }}
-    onBlur={() => {
-      editing.current = false;
-      const next = cancelled.current ? value : latestDraft.current.trim();
-      latestDraft.current = next || fallback;
-      setDraft(latestDraft.current);
-      if (!cancelled.current && next !== value) onSave(next);
-    }}
-    onKeyDown={(event) => {
-      if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
-      if (event.key === "Escape") { event.preventDefault(); cancelled.current = true; event.currentTarget.blur(); }
-    }} />;
-}
-
 function InputPairStrip({ input, buses, selected, onCommand }: {
   input: MixerInput; buses: MixerBus[]; selected: boolean; onCommand: (key: string, command: MixerCommand) => void;
 }) {
@@ -381,14 +357,18 @@ function InputPairStrip({ input, buses, selected, onCommand }: {
         onClick={() => onCommand(`solo-${id}`, { type: "solo", input: id, enabled: !input.solo })}>Solo</button>
     </div>
     <div className="projectmix-strip-labels">
-      {linked ? <EditableLabel value={input.custom_label ?? label} fallback={label} label={`Channel label ${label}`}
-        onSave={(nextLabel) => onCommand(`label-${id}-linked`, { type: "input_label", input: id, side: null, label: nextLabel || null })} />
+      {linked ? <ChannelLabelInput value={input.custom_label ?? label} fallback={label} label={`Channel label ${label}`}
+        colorId={input.label_color ?? null}
+        onSave={(nextLabel) => onCommand(`label-${id}-linked`, { type: "input_label", input: id, side: null, label: nextLabel || null })}
+        onColorChange={(color) => onCommand(`label-color-${id}-linked`, { type: "input_label_color", input: id, side: null, color })} />
         : [0, 1].map((side) => {
           const sideName = side === 0 ? "left" : "right";
           const fallback = `${input.custom_label ?? label} ${side === 0 ? "L" : "R"}`;
-          return <EditableLabel key={side} value={input.side_labels?.[side] ?? fallback} fallback={fallback}
+          return <ChannelLabelInput key={side} value={input.side_labels?.[side] ?? fallback} fallback={fallback}
             label={`Channel label ${label} ${sideName}`}
-            onSave={(nextLabel) => onCommand(`label-${id}-${side}`, { type: "input_label", input: id, side, label: nextLabel || null })} />;
+            colorId={input.side_label_colors?.[side] ?? null}
+            onSave={(nextLabel) => onCommand(`label-${id}-${side}`, { type: "input_label", input: id, side, label: nextLabel || null })}
+            onColorChange={(color) => onCommand(`label-color-${id}-${side}`, { type: "input_label_color", input: id, side, color })} />;
         })}
     </div>
   </article>;

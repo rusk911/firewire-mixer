@@ -363,7 +363,10 @@ export const matrixStore = {
     if (stereo && bus.channels[col + 1].stereo) return;
     const next = structuredClone(mixer);
     next.buses[row].channels[col].stereo = stereo;
-    if (!stereo) next.buses[row].channels[col + 1].label = null;
+    if (!stereo) {
+      next.buses[row].channels[col + 1].label = null;
+      next.buses[row].channels[col + 1].label_color = null;
+    }
     const changes = next.buses[row].master_db === null ? [] : projectBus(next, row);
     const effective = changes.filter((change) => matrix.gains[change.row]?.[change.col] !== change.db);
     publish({ ...snapshot, mixer: next, matrix: applyChanges(matrix, effective) });

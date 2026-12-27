@@ -101,6 +101,7 @@ export interface BusStripProjection {
 
 export interface MixerChannel {
   label: string | null;
+  label_color?: string | null;
   stereo: boolean;
   fader_db: number | null;
   pan: number;

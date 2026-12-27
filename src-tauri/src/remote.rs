@@ -15,10 +15,29 @@ use tokio::sync::{broadcast, oneshot};
 
 const PORT: u16 = 17890;
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RemoteLabelColor {
+    pub background: String,
+    pub color: String,
+}
+
+impl RemoteLabelColor {
+    fn is_valid_hex(value: &str) -> bool {
+        let bytes = value.as_bytes();
+        bytes.len() == 7 && bytes[0] == b'#' && bytes[1..].iter().all(u8::is_ascii_hexdigit)
+    }
+
+    fn is_valid(&self) -> bool {
+        Self::is_valid_hex(&self.background) && Self::is_valid_hex(&self.color)
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RemoteChannel {
     pub index: usize,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_color: Option<RemoteLabelColor>,
     pub connected: bool,
     pub fader_db: Option<f32>,
     pub peaks_db: Vec<Option<f32>>,
@@ -250,6 +269,12 @@ pub fn publish_remote_buses(server: State<'_, Arc<RemoteServer>>, guid: String, 
     if guid.is_empty() {
         return Err("Remote device must be available".to_owned());
     }
+    if buses.iter().flat_map(|bus| &bus.channels)
+        .filter_map(|channel| channel.label_color.as_ref())
+        .any(|color| !color.is_valid())
+    {
+        return Err("Invalid remote label color".to_owned());
+    }
     let open_nodes = server.shared.open_nodes.lock().map_err(|error| format!("Remote window lock failed: {error}"))?;
     if open_nodes.get(&node) != Some(&guid) {
         return Err("Device window is not open".to_owned());
@@ -306,11 +331,20 @@ mod tests {
             name: name.to_owned(), stereo: true, selectable: true, master_db: Some(0.0), master_peaks_db: vec![Some(-8.0), None],
             has_destination: true, hide_unused: false,
             channels: vec![RemoteChannel {
-                index: 0, name: "Input".to_owned(), fader_db: Some(-12.0), peaks_db: vec![Some(-20.0)],
+                index: 0, name: "Input".to_owned(),
+                label_color: Some(RemoteLabelColor { background: "#8b1e2d".to_owned(), color: "#ffe8eb".to_owned() }),
+                fader_db: Some(-12.0), peaks_db: vec![Some(-20.0)],
                 connected: true,
                 pan: 0.0, muted: false, solo: false, pfm: false,
             }],
         }
+    }
+
+    #[test]
+    fn invalid_label_colors_are_rejected() {
+        assert!(RemoteLabelColor { background: "#8b1e2d".to_owned(), color: "#ffe8eb".to_owned() }.is_valid());
+        assert!(!RemoteLabelColor { background: "red".to_owned(), color: "#ffe8eb".to_owned() }.is_valid());
+        assert!(!RemoteLabelColor { background: "#8b1e2d".to_owned(), color: "#fff".to_owned() }.is_valid());
     }
 
     #[test]
@@ -346,6 +380,8 @@ mod tests {
         assert_eq!(first["state"]["name"], "Second");
         assert_eq!(first["state"]["hide_unused"], false);
         assert_eq!(first["state"]["channels"][0]["connected"], true);
+        assert_eq!(first["state"]["channels"][0]["label_color"]["background"], "#8b1e2d");
+        assert_eq!(first["state"]["channels"][0]["label_color"]["color"], "#ffe8eb");
         assert_eq!(first["state"]["channels"][0]["peaks_db"][0], -20.0);
         assert_eq!(first["state"]["master_peaks_db"][0], -8.0);
         assert!(first["state"]["master_peaks_db"][1].is_null());

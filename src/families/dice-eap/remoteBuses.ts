@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
 import type { DeviceInfo, MixerState, RouterState } from "../../types";
+import { resolveLabelColor } from "../../labelColors";
 import { matrixStore } from "./matrixStore";
 import { channelPeak, masterPeaks, mixerBusHasDestination, mixerInputIsConnected } from "./mixerMath";
 
@@ -25,9 +26,11 @@ function remoteBuses(mixer: MixerState, labels: string[], router: RouterState | 
     channels: bus.channels.flatMap((channel, index) => {
       if (index > 0 && bus.channels[index - 1].stereo) return [];
       const linked = channel.stereo && !!bus.channels[index + 1];
+      const labelColor = resolveLabelColor(channel.label_color);
       return [{
         index,
         name: channel.label || (linked ? `${labels[index]} / ${labels[index + 1]}` : labels[index] || `Input ${index + 1}`),
+        label_color: labelColor ? { background: labelColor.background, color: labelColor.color } : null,
         connected: router ? mixerInputIsConnected(router, index, linked) : true,
         fader_db: channel.fader_db,
         peaks_db: (linked ? [index, index + 1] : [index]).map((input, side) =>

@@ -2,6 +2,7 @@ mod app;
 pub mod commands;
 pub mod debug_log;
 pub mod families;
+pub mod label_colors;
 pub mod remote;
 pub mod settings;
 pub mod surface;

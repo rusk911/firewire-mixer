@@ -210,6 +210,10 @@ struct ProjectMixConfig {
     input_labels: [Option<String>; PAIR_COUNT],
     #[serde(default)]
     input_side_labels: [[Option<String>; 2]; PAIR_COUNT],
+    #[serde(default)]
+    input_label_colors: [Option<String>; PAIR_COUNT],
+    #[serde(default)]
+    input_side_label_colors: [[Option<String>; 2]; PAIR_COUNT],
     stereo_pairs: [bool; PAIR_COUNT],
     stereo_balance: [i16; PAIR_COUNT],
     routes: [[bool; PAIR_COUNT]; 2],
@@ -259,6 +263,8 @@ pub struct MixerInput {
     pub label: String,
     pub custom_label: Option<String>,
     pub side_labels: [Option<String>; 2],
+    pub label_color: Option<String>,
+    pub side_label_colors: [Option<String>; 2],
     pub levels_db: [Option<f32>; 2],
     pub meter_db: Option<[f32; 2]>,
     pub aux_send_db: [Option<f32>; 2],
@@ -306,6 +312,7 @@ pub struct MixerOutput {
 pub enum MixerCommand {
     InputGain { input: usize, side: Option<usize>, value_db: Option<f32> },
     InputLabel { input: usize, side: Option<usize>, label: Option<String> },
+    InputLabelColor { input: usize, side: Option<usize>, color: Option<String> },
     InputPan { input: usize, side: Option<usize>, value: f32 },
     AuxSend { input: usize, side: Option<usize>, value_db: Option<f32> },
     BusAssignment { input: usize, bus: usize, enabled: bool },
@@ -585,6 +592,9 @@ impl ProjectMixSession {
             MixerCommand::InputLabel { input, side, label } => {
                 set_input_label(&mut self.config, input, side, label)?;
             }
+            MixerCommand::InputLabelColor { input, side, color } => {
+                set_input_label_color(&mut self.config, input, side, color)?;
+            }
             MixerCommand::InputGain { input, side, value_db } => {
                 let value = raw_gain(value_db)?;
                 let indices = pair_channels(input)?;
@@ -786,6 +796,8 @@ impl ProjectMixSession {
                     label: INPUT_PAIR_LABELS[id].to_owned(),
                     custom_label: self.config.input_labels[id].clone(),
                     side_labels: self.config.input_side_labels[id].clone(),
+                    label_color: self.config.input_label_colors[id].clone(),
+                    side_label_colors: self.config.input_side_label_colors[id].clone(),
                     levels_db: indices.map(|index| raw_db(self.config.input_gains[index])),
                     meter_db: self.meter_available.then(|| input_meter_levels(&self.meter, id)).flatten(),
                     aux_send_db: indices.map(|index| raw_db(self.config.input_sends[index])),
@@ -934,6 +946,12 @@ fn validate_config(config: &ProjectMixConfig, guid: &str) -> Result<(), String> 
     {
         return Err("ProjectMix config contains out-of-range gain values".to_owned());
     }
+    if config.input_label_colors.iter().chain(config.input_side_label_colors.iter().flatten())
+        .flatten()
+        .any(|color| !crate::label_colors::is_valid_label_color(color))
+    {
+        return Err("ProjectMix config contains an invalid label color".to_owned());
+    }
     Ok(())
 }
 
@@ -947,6 +965,25 @@ fn set_input_label(config: &mut ProjectMixConfig, input: usize, side: Option<usi
         let trimmed = value.trim();
         (!trimmed.is_empty()).then(|| trimmed.to_owned())
     });
+    Ok(())
+}
+
+fn set_input_label_color(config: &mut ProjectMixConfig, input: usize, side: Option<usize>, color: Option<String>) -> Result<(), String> {
+    let target = match side {
+        Some(side) => config.input_side_label_colors.get_mut(input)
+            .and_then(|colors| colors.get_mut(side)),
+        None => config.input_label_colors.get_mut(input),
+    }.ok_or_else(|| "ProjectMix input pair or side is out of range".to_owned())?;
+    *target = match color {
+        Some(value) if !value.trim().is_empty() => {
+            let trimmed = value.trim();
+            if !crate::label_colors::is_valid_label_color(trimmed) {
+                return Err(format!("Invalid label color '{trimmed}'"));
+            }
+            Some(trimmed.to_owned())
+        }
+        _ => None,
+    };
     Ok(())
 }
 
@@ -966,6 +1003,8 @@ fn default_config(guid: &str) -> ProjectMixConfig {
         input_pans,
         input_labels: std::array::from_fn(|_| None),
         input_side_labels: std::array::from_fn(|_| [None, None]),
+        input_label_colors: std::array::from_fn(|_| None),
+        input_side_label_colors: std::array::from_fn(|_| [None, None]),
         stereo_pairs: [true; PAIR_COUNT],
         stereo_balance: [0; PAIR_COUNT],
         routes: [[false; PAIR_COUNT]; 2],
@@ -1433,6 +1472,25 @@ mod tests {
         assert!(set_input_label(&mut config, 1, Some(2), Some("Invalid".to_owned())).is_err());
         let command: MixerCommand = serde_json::from_str(r#"{"type":"input_label","input":1,"label":"old"}"#).unwrap();
         assert!(matches!(command, MixerCommand::InputLabel { side: None, .. }));
+
+        set_input_label_color(&mut config, 1, None, Some("teal".to_owned())).unwrap();
+        set_input_label_color(&mut config, 1, Some(0), Some("amber".to_owned())).unwrap();
+        set_input_label_color(&mut config, 1, Some(1), None).unwrap();
+        validate_config(&config, "0000000000000001").unwrap();
+        let mut color_json = serde_json::to_value(&config).unwrap();
+        let restored_colors: ProjectMixConfig = serde_json::from_value(color_json.clone()).unwrap();
+        assert_eq!(restored_colors.input_label_colors[1].as_deref(), Some("teal"));
+        assert_eq!(restored_colors.input_side_label_colors[1], [Some("amber".to_owned()), None]);
+        color_json.as_object_mut().unwrap().remove("input_label_colors");
+        color_json.as_object_mut().unwrap().remove("input_side_label_colors");
+        let legacy_colors: ProjectMixConfig = serde_json::from_value(color_json).unwrap();
+        assert!(legacy_colors.input_label_colors.iter().all(Option::is_none));
+        assert!(legacy_colors.input_side_label_colors.iter().flatten().all(Option::is_none));
+        assert!(set_input_label_color(&mut config, 1, None, Some("invalid".to_owned())).is_err());
+        assert!(set_input_label_color(&mut config, PAIR_COUNT, None, Some("teal".to_owned())).is_err());
+        assert!(set_input_label_color(&mut config, 1, Some(2), Some("teal".to_owned())).is_err());
+        config.input_label_colors[0] = Some("invalid".to_owned());
+        assert!(validate_config(&config, "0000000000000001").is_err());
     }
 
     #[test]

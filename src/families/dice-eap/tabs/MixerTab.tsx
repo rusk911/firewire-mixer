@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
+import { ChannelLabelInput } from "../../../components/ChannelLabelInput";
 import { useControlSurface, type SurfaceCommand, type SurfaceStrip } from "../../../surface";
 import type { DeviceInfo, RouterPort, RouterState } from "../../../types";
 import {
@@ -255,15 +256,6 @@ function PanControl({ value, label, onChange }: { value: number; label: string; 
       {hover && !editing && <span className="strip-pan-tooltip" role="tooltip">{description}</span>}
     </div>
   );
-}
-
-function EditableLabel({ value, label, onSave }: { value: string; label: string; onSave: (value: string) => void }) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
-  return <input className="strip-label-input" aria-label={label} value={draft} title={value}
-    onChange={(event) => setDraft(event.currentTarget.value)}
-    onBlur={() => { if (draft !== value) onSave(draft.trim()); }}
-    onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); if (event.key === "Escape") { setDraft(value); event.currentTarget.blur(); } }} />;
 }
 
 function sourceGroups(sources: RouterPort[]): [string, RouterPort[]][] {
@@ -546,8 +538,10 @@ export function MixerTab({ active, device, node, hideUnused = false }: {
                   <button type="button" title="Mute" aria-label={`Mute ${sourceLabel}`} aria-pressed={channel.muted}
                     onClick={() => matrixStore.updateChannel(row, col, { muted: !channel.muted })}>M</button>
                 </div>
-                <EditableLabel value={channel.label ?? sourceLabel} label={`Channel label ${col + 1}`}
-                  onSave={(label) => matrixStore.updateChannel(row, col, { label: label || null }, false)} />
+                <ChannelLabelInput value={channel.label ?? sourceLabel} label={`Channel label ${col + 1}`}
+                  colorId={channel.label_color ?? null}
+                  onSave={(label) => matrixStore.updateChannel(row, col, { label: label || null }, false)}
+                  onColorChange={(label_color) => matrixStore.updateChannel(row, col, { label_color }, false)} />
               </article>
             );
           })}
