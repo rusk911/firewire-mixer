@@ -428,7 +428,7 @@ export function MixerTab({ active, device, node, hideUnused = false }: {
   if (!bus) return null;
   const stereo = bus.stereo && !!mixer.buses[row + 1];
   const sourceNames = matrix.column_labels;
-  const masterLevels = masterPeaks(bus, row, stereo, router, matrixStore.getDestinationPeak);
+  const masterLevels = masterPeaks(row, stereo, router, matrixStore.getDestinationPeak);
 
   return (
     <section className="mixer-tab" aria-label={`${device.name} mixer`}>

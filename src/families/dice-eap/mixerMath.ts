@@ -70,7 +70,6 @@ export function channelPeak(input: Gain, channel: MixerChannel, bus: MixerBus, c
 }
 
 export function masterPeaks(
-  bus: MixerBus,
   row: number,
   stereo: boolean,
   router: RouterState | null,
