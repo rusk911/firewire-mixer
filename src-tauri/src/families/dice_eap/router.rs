@@ -525,7 +525,7 @@ fn read_router_snapshot_for<P: RouterProtocol>(
 					id: destination_port_id(destination),
 					label: destination_label::<P>(destination, &stream_params),
 					group: destination_group(destination.id).to_owned(),
-					stereo_partner_id: None,
+					stereo_partner_id: destination_partner::<P>(destination, &available, &stream_params).map(destination_port_id),
 				},
 				source_id,
 			}
@@ -739,6 +739,78 @@ fn source_partner<P: Tcd22xxSpecification>(source: SrcBlk, available: &Tcd22xxAv
 	available.0.contains(&partner).then_some(partner)
 }
 
+fn destination_partner<P: Tcd22xxSpecification>(
+	destination: DstBlk,
+	available: &Tcd22xxAvailableBlocks,
+	streams: &CurrentStreamFormatParams,
+) -> Option<DstBlk> {
+	let partner = match destination.id {
+		DstBlkId::Avs0 | DstBlkId::Avs1 => {
+			let stream_index = usize::from(destination.id == DstBlkId::Avs1);
+			let preceding: usize = streams.pair.tx_entries.iter().take(stream_index).map(|entry| entry.pcm_count as usize).sum();
+			if !(preceding + destination.ch as usize).is_multiple_of(2) { return None; }
+			let current = streams.pair.tx_entries.get(stream_index)?;
+			if destination.ch.checked_add(1)? < current.pcm_count {
+				DstBlk { id: destination.id, ch: destination.ch + 1 }
+			} else if stream_index == 0 && streams.pair.tx_entries.get(1).is_some_and(|entry| entry.pcm_count > 0) {
+				DstBlk { id: DstBlkId::Avs1, ch: 0 }
+			} else {
+				return None;
+			}
+		}
+		DstBlkId::MixerTx0 | DstBlkId::MixerTx1 => {
+			let first_block_count = P::MIXER_IN_PORTS.iter()
+				.find(|(id, _)| *id == DstBlkId::MixerTx0)
+				.map_or(0, |(_, count)| *count);
+			let absolute = if destination.id == DstBlkId::MixerTx1 {
+				first_block_count as usize + destination.ch as usize
+			} else {
+				destination.ch as usize
+			};
+			if !absolute.is_multiple_of(2) { return None; }
+			if destination.id == DstBlkId::MixerTx0 && destination.ch.checked_add(1)? >= first_block_count {
+				DstBlk { id: DstBlkId::MixerTx1, ch: 0 }
+			} else {
+				DstBlk { id: destination.id, ch: destination.ch.checked_add(1)? }
+			}
+		}
+		_ => {
+			let descriptor = P::OUTPUTS.iter().find(|port| {
+				port.id == destination.id && destination.ch >= port.offset && destination.ch < port.offset + port.count
+			});
+			if let Some(port) = descriptor
+				&& port.label.is_none() && matches!(port.id, DstBlkId::Ins0 | DstBlkId::Ins1)
+			{
+				let previous_count: usize = P::OUTPUTS.iter()
+					.take_while(|candidate| !std::ptr::eq(*candidate, port))
+					.filter(|candidate| candidate.label.is_none() && matches!(candidate.id, DstBlkId::Ins0 | DstBlkId::Ins1))
+					.map(|candidate| candidate.count as usize)
+					.sum();
+				if !(previous_count + (destination.ch - port.offset) as usize).is_multiple_of(2) {
+					return None;
+				}
+				let channel = destination.ch.checked_add(1)?;
+				if channel < port.offset + port.count {
+					DstBlk { id: destination.id, ch: channel }
+				} else {
+					let next_port = P::OUTPUTS.iter()
+						.skip_while(|candidate| !std::ptr::eq(*candidate, port))
+						.skip(1)
+						.find(|candidate| candidate.label.is_none() && matches!(candidate.id, DstBlkId::Ins0 | DstBlkId::Ins1) && candidate.count > 0)?;
+					DstBlk { id: next_port.id, ch: next_port.offset }
+				}
+			} else {
+				let offset = descriptor.map_or(0, |port| port.offset);
+				if !(destination.ch - offset).is_multiple_of(2) { return None; }
+				let channel = destination.ch.checked_add(1)?;
+				if descriptor.is_some_and(|port| channel >= port.offset + port.count) { return None; }
+				DstBlk { id: destination.id, ch: channel }
+			}
+		}
+	};
+	available.1.contains(&partner).then_some(partner)
+}
+
 fn optical_source_visible(block: SrcBlk, mode: Option<OpticalOutIfaceMode>) -> bool {
 	match mode {
 		Some(OpticalOutIfaceMode::Adat) => !(block.id == SrcBlkId::Aes && (4..6).contains(&block.ch)),
@@ -852,6 +924,29 @@ mod tests {
 		assert_eq!(source_partner::<SPro40Protocol>(available.0[0], &available, &streams), Some(available.0[1]));
 		assert_eq!(source_partner::<SPro40Protocol>(available.0[1], &available, &streams), None);
 		assert_eq!(source_partner::<SPro40Protocol>(available.0[2], &available, &streams), Some(available.0[3]));
+	}
+
+	#[test]
+	fn destination_stereo_pairs_follow_daw_line_and_mixer_numbering() {
+		let mut streams = CurrentStreamFormatParams { pair: Default::default(), rate_mode: RateMode::Low };
+		streams.pair.tx_entries = vec![FormatEntry { pcm_count: 3, ..Default::default() }, FormatEntry { pcm_count: 3, ..Default::default() }];
+		let mut available = Tcd22xxAvailableBlocks::default();
+		available.1 = vec![
+			DstBlk { id: DstBlkId::Avs0, ch: 2 }, DstBlk { id: DstBlkId::Avs1, ch: 0 },
+			DstBlk { id: DstBlkId::Avs1, ch: 1 }, DstBlk { id: DstBlkId::Avs1, ch: 2 },
+			DstBlk { id: DstBlkId::Ins0, ch: 0 }, DstBlk { id: DstBlkId::Ins0, ch: 1 },
+			DstBlk { id: DstBlkId::Ins0, ch: 2 },
+			DstBlk { id: DstBlkId::MixerTx0, ch: 15 }, DstBlk { id: DstBlkId::MixerTx1, ch: 0 },
+			DstBlk { id: DstBlkId::MixerTx1, ch: 1 },
+		];
+		assert_eq!(destination_partner::<SPro40Protocol>(DstBlk { id: DstBlkId::Avs0, ch: 2 }, &available, &streams), Some(DstBlk { id: DstBlkId::Avs1, ch: 0 }));
+		assert_eq!(destination_partner::<SPro40Protocol>(DstBlk { id: DstBlkId::Avs1, ch: 0 }, &available, &streams), None);
+		assert_eq!(destination_partner::<SPro40Protocol>(DstBlk { id: DstBlkId::Avs1, ch: 1 }, &available, &streams), Some(DstBlk { id: DstBlkId::Avs1, ch: 2 }));
+		assert_eq!(destination_partner::<SPro40Protocol>(DstBlk { id: DstBlkId::Ins0, ch: 0 }, &available, &streams), Some(DstBlk { id: DstBlkId::Ins0, ch: 1 }));
+		assert_eq!(destination_partner::<SPro40Protocol>(DstBlk { id: DstBlkId::Ins0, ch: 1 }, &available, &streams), None);
+		assert_eq!(destination_partner::<SPro40Protocol>(DstBlk { id: DstBlkId::Ins0, ch: 2 }, &available, &streams), None);
+		assert_eq!(destination_partner::<SPro40Protocol>(DstBlk { id: DstBlkId::MixerTx0, ch: 15 }, &available, &streams), None);
+		assert_eq!(destination_partner::<SPro40Protocol>(DstBlk { id: DstBlkId::MixerTx1, ch: 0 }, &available, &streams), Some(DstBlk { id: DstBlkId::MixerTx1, ch: 1 }));
 	}
 
 	#[test]

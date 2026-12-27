@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  busDestinationRouteUpdates,
+  busDestinationSelection,
   channelPeak,
   createMixerState,
   editMatrixGain,
@@ -90,9 +92,10 @@ test("mixer meters follow PFM, mute, solo, stereo balance and master routing", (
   };
   bus.master_db = -3;
   const peaks = { a: -18, b: -6, c: null };
-  assert.deepEqual(masterPeaks(bus, 0, true, router, (id) => peaks[id]), [-9, null]);
+  assert.deepEqual(masterPeaks(0, true, router, (id) => peaks[id]), [-6, null]);
   bus.master_db = null;
-  assert.deepEqual(masterPeaks(bus, 0, true, router, (id) => peaks[id]), [null, null]);
+  assert.deepEqual(masterPeaks(0, true, router, (id) => peaks[id]), [-6, null]);
+  assert.deepEqual(masterPeaks(1, false, router, (id) => peaks[id]), [null]);
 });
 
 test("channel and master faders share a +6 dB range and sum to +12 dB", () => {
@@ -245,4 +248,78 @@ test("stereo channel on stereo bus routes L->L and R->R with balance law up to +
   assert.equal(editedCh0.fader_db, 6);
   assert.equal(editedBus0.master_db, 6);
   assert.ok(Math.abs(editedCh0.pan - (-0.7488)) < 0.001);
+});
+
+test("bus destination selection tracks mono, paired stereo, fan-out and non-paired router assignments", () => {
+  const makeRouter = (routes = {}) => ({
+    matrix_output_port_ids: ["Mixer:0", "Mixer:1"],
+    destinations: [
+      { port: { id: "Ins0:0", label: "Line Out 1", group: "Physical Outputs", stereo_partner_id: "Ins0:1" }, source_id: routes["Ins0:0"] ?? null },
+      { port: { id: "Ins0:1", label: "Line Out 2", group: "Physical Outputs", stereo_partner_id: null }, source_id: routes["Ins0:1"] ?? null },
+      { port: { id: "Ins0:2", label: "Line Out 3", group: "Physical Outputs", stereo_partner_id: "Ins0:3" }, source_id: routes["Ins0:2"] ?? null },
+      { port: { id: "Ins0:3", label: "Line Out 4", group: "Physical Outputs", stereo_partner_id: null }, source_id: routes["Ins0:3"] ?? null },
+      { port: { id: "Aes:0", label: "S/PDIF Out 1", group: "Physical Outputs", stereo_partner_id: "Aes:1" }, source_id: routes["Aes:0"] ?? null },
+    ],
+  });
+
+  // Disconnected
+  assert.equal(busDestinationSelection(makeRouter(), 0, false).selected, "");
+  assert.equal(busDestinationSelection(makeRouter(), 0, true).selected, "");
+
+  // Paired stereo destination (Line Out 1 / Line Out 2)
+  const paired = makeRouter({ "Ins0:0": "Mixer:0", "Ins0:1": "Mixer:1" });
+  const pairedSelection = busDestinationSelection(paired, 0, true);
+  assert.equal(pairedSelection.selected, "Ins0:0");
+  assert.deepEqual(pairedSelection.pairs.map((port) => port.id), ["Ins0:0", "Ins0:2"]);
+
+  // Switching stereo pair connects new pair and disconnects old pair
+  assert.deepEqual(busDestinationRouteUpdates(paired, 0, true, "Ins0:2"), [
+    { destinationId: "Ins0:2", sourceId: "Mixer:0" },
+    { destinationId: "Ins0:3", sourceId: "Mixer:1" },
+    { destinationId: "Ins0:0", sourceId: null },
+    { destinationId: "Ins0:1", sourceId: null },
+  ]);
+
+  // Disconnecting stereo pair clears both sides
+  assert.deepEqual(busDestinationRouteUpdates(paired, 0, true, ""), [
+    { destinationId: "Ins0:0", sourceId: null },
+    { destinationId: "Ins0:1", sourceId: null },
+  ]);
+
+  // Non-paired stereo destination (Line Out 1 / Line Out 3) -> custom destination
+  const nonPaired = makeRouter({ "Ins0:0": "Mixer:0", "Ins0:2": "Mixer:1" });
+  assert.equal(busDestinationSelection(nonPaired, 0, true).selected, "__custom__");
+
+  // Re-selecting Line Out 1 / Line Out 2 keeps Ins0:0, updates Ins0:1, disconnects Ins0:2
+  assert.deepEqual(busDestinationRouteUpdates(nonPaired, 0, true, "Ins0:0"), [
+    { destinationId: "Ins0:1", sourceId: "Mixer:1" },
+    { destinationId: "Ins0:2", sourceId: null },
+  ]);
+
+  // Swapped stereo pair -> custom destination, selecting canonical pair updates both without disconnecting
+  const swapped = makeRouter({ "Ins0:0": "Mixer:1", "Ins0:1": "Mixer:0" });
+  assert.equal(busDestinationSelection(swapped, 0, true).selected, "__custom__");
+  assert.deepEqual(busDestinationRouteUpdates(swapped, 0, true, "Ins0:0"), [
+    { destinationId: "Ins0:0", sourceId: "Mixer:0" },
+    { destinationId: "Ins0:1", sourceId: "Mixer:1" },
+  ]);
+
+  // Single side connected on stereo bus -> custom destination
+  const half = makeRouter({ "Ins0:0": "Mixer:0" });
+  assert.equal(busDestinationSelection(half, 0, true).selected, "__custom__");
+
+  // Fan-out on mono bus -> custom destination
+  const fanOut = makeRouter({ "Ins0:0": "Mixer:0", "Ins0:2": "Mixer:0" });
+  assert.equal(busDestinationSelection(fanOut, 0, false).selected, "__custom__");
+  assert.deepEqual(busDestinationRouteUpdates(fanOut, 0, false, "Ins0:0"), [
+    { destinationId: "Ins0:2", sourceId: null },
+  ]);
+
+  // Mono single destination
+  const mono = makeRouter({ "Ins0:0": "Mixer:0" });
+  assert.equal(busDestinationSelection(mono, 0, false).selected, "Ins0:0");
+  assert.deepEqual(busDestinationRouteUpdates(mono, 0, false, "Ins0:1"), [
+    { destinationId: "Ins0:1", sourceId: "Mixer:0" },
+    { destinationId: "Ins0:0", sourceId: null },
+  ]);
 });
