@@ -218,26 +218,45 @@
       const meters = document.createElement("div"); meters.className = "meters";
       meters.setAttribute("aria-label", master ? "Master meter" : `Meter ${channel.index + 1}`);
       const strip = { name, pan, fader, cap, output, buttons, meters };
+      const doubleTapMs = 300;
+      const doubleTapPx = 36;
       function changeFader(value) {
         const db = value <= -60 ? null : value;
         updateFader(strip, db);
         send(master ? { type: "master", value: db } : { type: "fader", channel: channel.index, value: db });
       }
-      function moveFader(event) {
-        const bounds = rail.getBoundingClientRect();
-        const position = Math.max(0, Math.min(1, (bounds.bottom - 15 - event.clientY) / Math.max(1, bounds.height - 30)));
-        const value = Math.round((-60 + position * 66) * 10) / 10;
+      function setFaderValue(value) {
         fader.value = value;
         changeFader(value);
       }
+      function moveFaderAt(clientY) {
+        const bounds = rail.getBoundingClientRect();
+        const position = Math.max(0, Math.min(1, (bounds.bottom - 15 - clientY) / Math.max(1, bounds.height - 30)));
+        const value = Math.round((-60 + position * 66) * 10) / 10;
+        setFaderValue(value);
+      }
+      function moveFader(event) {
+        moveFaderAt(event.clientY);
+      }
       let pointer = null;
+      let pendingTap = null;
+      function clearPendingTap() {
+        if (!pendingTap) return;
+        clearTimeout(pendingTap.timer);
+        pendingTap = null;
+      }
       fader.addEventListener("pointerdown", (event) => {
         if (event.button !== 0 || pointer) return;
         event.preventDefault();
         const channels = mixer.querySelector(".channels");
+        const touch = event.pointerType === "touch";
+        const secondTap = Boolean(touch && pendingTap &&
+          Date.now() - pendingTap.time <= doubleTapMs &&
+          Math.hypot(event.clientX - pendingTap.x, event.clientY - pendingTap.y) <= doubleTapPx);
+        if (touch) clearPendingTap();
         pointer = {
-          id: event.pointerId, touch: event.pointerType === "touch", x: event.clientX, y: event.clientY,
-          scrollLeft: channels.scrollLeft, channels, direction: null,
+          id: event.pointerId, touch, x: event.clientX, y: event.clientY,
+          scrollLeft: channels.scrollLeft, channels, direction: null, secondTap,
         };
         fader.focus(); fader.setPointerCapture(event.pointerId);
         if (!pointer.touch) { dragging.add(fader); moveFader(event); }
@@ -255,7 +274,20 @@
         else if (pointer.direction === "vertical") moveFader(event);
       });
       fader.addEventListener("pointerup", (event) => {
-        if (pointer?.id === event.pointerId && pointer.touch && !pointer.direction) moveFader(event);
+        if (pointer?.id !== event.pointerId || !pointer.touch || pointer.direction) return;
+        if (pointer.secondTap) {
+          setFaderValue(0);
+          return;
+        }
+        const x = event.clientX;
+        const y = event.clientY;
+        pendingTap = {
+          x, y, time: Date.now(),
+          timer: setTimeout(() => {
+            pendingTap = null;
+            if (fader.isConnected) moveFaderAt(y);
+          }, doubleTapMs),
+        };
       });
       fader.addEventListener("lostpointercapture", (event) => {
         if (pointer?.id !== event.pointerId) return;
