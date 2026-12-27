@@ -70,7 +70,6 @@ export function channelPeak(input: Gain, channel: MixerChannel, bus: MixerBus, c
 }
 
 export function masterPeaks(
-  bus: MixerBus,
   row: number,
   stereo: boolean,
   router: RouterState | null,
@@ -82,7 +81,7 @@ export function masterPeaks(
       .filter((destination) => destination.source_id === sourceId)
       .map((destination) => getPeak(destination.port.id))
       .filter((value): value is number => value !== null) ?? [];
-    return peaks.length && bus.master_db !== null ? Math.max(...peaks) + bus.master_db : null;
+    return peaks.length ? Math.max(...peaks) : null;
   });
 }
 

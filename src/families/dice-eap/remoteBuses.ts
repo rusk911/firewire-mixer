@@ -21,7 +21,7 @@ function remoteBuses(mixer: MixerState, labels: string[], router: RouterState | 
     has_destination: router ? mixerBusHasDestination(router, mixer, row) : true,
     hide_unused: hideUnused,
     master_db: bus.master_db,
-    master_peaks_db: masterPeaks(bus, row, bus.stereo && !!mixer.buses[row + 1], router, matrixStore.getDestinationPeak),
+    master_peaks_db: masterPeaks(row, bus.stereo && !!mixer.buses[row + 1], router, matrixStore.getDestinationPeak),
     channels: bus.channels.flatMap((channel, index) => {
       if (index > 0 && bus.channels[index - 1].stereo) return [];
       const linked = channel.stereo && !!bus.channels[index + 1];
