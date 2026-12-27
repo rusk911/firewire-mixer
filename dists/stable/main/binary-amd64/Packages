@@ -49,3 +49,21 @@ Priority: optional
 Description: (none)
  (none)
 
+Package: firemix
+Version: 0.2.2
+Architecture: amd64
+Maintainer: firemix
+Installed-Size: 18789
+Depends: libhinawa4, libayatana-appindicator3-1, libwebkit2gtk-4.1-0, libgtk-3-0
+Conflicts: fire-mix
+Replaces: fire-mix
+Provides: fire-mix
+Filename: pool/main/firemix_0.2.2_amd64.deb
+Size: 3827368
+MD5sum: daae818f3910174fe8d7e7ec33cc018a
+SHA1: 6365d3b29a1b48dd2dfcab0c30774d481ce0636f
+SHA256: 8e2d896c311d38ef37fb9a73169a9adb56bb0b85a44913b0f02a014ba09c4d24
+Priority: optional
+Description: (none)
+ (none)
+
