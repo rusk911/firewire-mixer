@@ -265,7 +265,7 @@ async fn handle_socket(shared: Arc<Shared>, guid: String, bus: usize, mut socket
 }
 
 #[tauri::command]
-pub fn publish_remote_buses(server: State<'_, Arc<RemoteServer>>, guid: String, node: String, buses: Vec<RemoteBus>) -> Result<(), String> {
+pub fn publish_remote_buses(server: State<'_, Arc<RemoteServer>>, guid: String, node: String, buses: Vec<RemoteBus>) -> Result<bool, String> {
     if guid.is_empty() {
         return Err("Remote device must be available".to_owned());
     }
@@ -286,7 +286,8 @@ pub fn publish_remote_buses(server: State<'_, Arc<RemoteServer>>, guid: String, 
         devices.insert(guid, Device { node: node.clone(), buses });
     }
     let _ = server.shared.updates.send(node);
-    Ok(())
+    // Tells the window whether any client is watching, so it can slow down meter publishing.
+    Ok(server.shared.updates.receiver_count() > 0)
 }
 
 #[tauri::command]

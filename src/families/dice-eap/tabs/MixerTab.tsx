@@ -25,12 +25,15 @@ function meterLevel(db: number | null): number {
   return db === null ? 0 : Math.max(0, Math.min(100, (db + 60) / 60 * 100));
 }
 
-function PeakMeter({ levels, label }: { levels: (number | null)[]; label: string }) {
+function PeakMeter({ read, label }: { read: () => (number | null)[]; label: string }) {
+  // Subscribes on its own and re-renders only on a visible (0.5%) change.
+  const snapshot = () => read().map((db) => Math.round(meterLevel(db) * 2) / 2).join(",");
+  const levels = useSyncExternalStore(matrixStore.subscribeMeters, snapshot, snapshot);
   return (
     <div className="strip-meters" aria-label={label}>
-      {levels.map((level, index) => (
+      {levels.split(",").map((level, index) => (
         <div className="strip-meter" key={index}>
-          <div className="strip-meter-fill" style={{ "--level": `${meterLevel(level)}%` } as CSSProperties} />
+          <div className="strip-meter-fill" style={{ "--level": `${level}%` } as CSSProperties} />
         </div>
       ))}
     </div>
@@ -384,7 +387,6 @@ function DestinationSelector({ node, router, row, stereo, label, onError }: {
 export function MixerTab({ active, device, node, hideUnused = false }: {
   active: boolean; device: DeviceInfo; node: string; hideUnused?: boolean;
 }) {
-  useSyncExternalStore(matrixStore.subscribeMeters, matrixStore.getMeterRevision, matrixStore.getMeterRevision);
   const { matrix, mixer, mixerLoaded, mixerError } = useMatrixStore();
   const routerState = useRouterState();
   const [selectedRow, setSelectedRow] = useState(0);
@@ -402,29 +404,33 @@ export function MixerTab({ active, device, node, hideUnused = false }: {
     if (row === undefined || !bus) return null;
     const busStereo = bus.stereo && !!mixer.buses[row + 1];
     const strips: SurfaceStrip[] = [];
+    const meters: (() => number | null)[] = [];
     bus.channels.forEach((channel, col) => {
       if (col > 0 && bus.channels[col - 1].stereo) return;
       const linked = channel.stereo && !!bus.channels[col + 1];
       if (hideUnused && router && !mixerInputIsConnected(router, col, linked)) return;
       const names = matrix.column_labels;
       const sourceLabel = linked ? `${names[col]} / ${names[col + 1]}` : names[col];
-      const peaks = (linked ? [col, col + 1] : [col]).map((input, index) => channelPeak(
-        matrixStore.getInputPeak(input), channel, bus, col, busStereo && linked && index === 1 ? 1 : 0,
-      )).filter((peak): peak is number => peak !== null);
+      meters.push(() => {
+        const peaks = (linked ? [col, col + 1] : [col]).map((input, index) => channelPeak(
+          matrixStore.getInputPeak(input), channel, bus, col, busStereo && linked && index === 1 ? 1 : 0,
+        )).filter((peak): peak is number => peak !== null);
+        return peaks.length ? Math.max(...peaks) : null;
+      });
       strips.push({
         id: String(col), name: channel.label ?? sourceLabel,
         fader_db: channel.fader_db ?? MIN_DB,
         pan: busStereo ? channel.pan : null,
         aux_db: null,
         muted: channel.muted, solo: channel.solo, selected: selectedCol === col,
-        meter_db: peaks.length ? Math.max(...peaks) : null,
+        meter_db: null,
       });
     });
     const master: SurfaceStrip = {
       id: "master", name: "Master", fader_db: bus.master_db ?? MIN_DB, pan: null, aux_db: null,
       muted: false, solo: false, selected: false, meter_db: null,
     };
-    return { row, strips, master };
+    return { row, strips, master, readMeters: () => meters.map((read) => read()) };
   })() : null;
 
   useControlSurface(surface?.strips ?? null, (command: SurfaceCommand) => {
@@ -443,7 +449,7 @@ export function MixerTab({ active, device, node, hideUnused = false }: {
       case "solo": matrixStore.updateChannel(row, col, { solo: command.enabled }); break;
       case "select": setSelectedCol(col); break;
     }
-  }, surface?.master ?? null);
+  }, surface?.master ?? null, surface && { subscribe: matrixStore.subscribeMeters, read: surface.readMeters });
 
   useEffect(() => {
     if (!active) return;
@@ -480,7 +486,7 @@ export function MixerTab({ active, device, node, hideUnused = false }: {
   if (!bus) return null;
   const stereo = bus.stereo && !!mixer.buses[row + 1];
   const sourceNames = matrix.column_labels;
-  const masterLevels = masterPeaks(row, stereo, router, matrixStore.getDestinationPeak);
+  const readMasterLevels = () => masterPeaks(row, stereo, router, matrixStore.getDestinationPeak);
 
   return (
     <section className="mixer-tab" aria-label={`${device.name} mixer`}>
@@ -505,7 +511,7 @@ export function MixerTab({ active, device, node, hideUnused = false }: {
             const linked = channel.stereo && !!bus.channels[col + 1];
             if (hideUnused && router && !mixerInputIsConnected(router, col, linked)) return null;
             const sourceLabel = linked ? `${sourceNames[col]} / ${sourceNames[col + 1]}` : sourceNames[col];
-            const levels = (linked ? [col, col + 1] : [col]).map((input, idx) => {
+            const readLevels = () => (linked ? [col, col + 1] : [col]).map((input, idx) => {
               const targetRow = stereo && linked && idx === 1 ? row + 1 : row;
               return channelPeak(
                 matrixStore.getInputPeak(input),
@@ -529,7 +535,7 @@ export function MixerTab({ active, device, node, hideUnused = false }: {
                 <div className="strip-fader-area">
                   <Fader label={`Fader ${sourceLabel}`} value={channel.fader_db} max={6}
                     onChange={(fader_db) => matrixStore.updateChannel(row, col, { fader_db })} />
-                  <PeakMeter levels={levels} label={`Level ${sourceLabel}`} />
+                  <PeakMeter read={readLevels} label={`Level ${sourceLabel}`} />
                 </div>
                 <output className="strip-value">{displayDb(channel.fader_db)}</output>
                 <div className="strip-actions">
@@ -555,7 +561,7 @@ export function MixerTab({ active, device, node, hideUnused = false }: {
           <div className="strip-pan-spacer" />
           <div className="strip-fader-area">
             <Fader label="Master fader" value={bus.master_db} max={6} intervalMs={100} onChange={(master_db) => matrixStore.updateBus(row, { master_db })} />
-            <PeakMeter levels={masterLevels} label="Master level" />
+            <PeakMeter read={readMasterLevels} label="Master level" />
           </div>
           <output className="strip-value">{displayDb(bus.master_db)}</output>
           <div aria-hidden="true" />

@@ -1,11 +1,11 @@
 import { memo, useEffect, useEffectEvent, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { KnobMeter } from "./KnobMeter";
 
 interface RotaryCellKnobProps {
   row: number;
   col: number;
   db: number | null;
-  inputPeakDb: number | null;
   onChange: (db: number | null) => void;
   onCommit: (db: number | null) => void;
 }
@@ -56,7 +56,7 @@ function clampDb(db: number): number {
   return Math.max(MIN_DB, Math.min(MAX_DB, db));
 }
 
-function RotaryCellKnobView({ row, col, db, inputPeakDb, onChange, onCommit }: RotaryCellKnobProps) {
+function RotaryCellKnobView({ row, col, db, onChange, onCommit }: RotaryCellKnobProps) {
   const [previewDb, setPreviewDb] = useState<number | null>(db);
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
   const [editorPosition, setEditorPosition] = useState<TooltipState | null>(null);
@@ -227,22 +227,6 @@ function RotaryCellKnobView({ row, col, db, inputPeakDb, onChange, onCommit }: R
 
   const knobProgress = previewDb === null ? 0 : progressForDb(previewDb);
   const pointerAngle = START_ANGLE + knobProgress * SWEEP_ANGLE;
-  const postFaderPeak = inputPeakDb === null || previewDb === null ? null : inputPeakDb + previewDb;
-  const meterProgress = postFaderPeak === null ? 0 : Math.max(0, Math.min(1, (postFaderPeak + 60) / 66));
-  const meterColors = ["#5ab886", "#7fc469", "#d7bc57", "#e1735f"];
-
-  function meterColorAt(position: number): string {
-    const stops = [0, 0.72, 0.9, 1];
-    const normalized = Math.max(0, Math.min(1, position));
-    const index = Math.min(2, stops.findIndex((_, i) => i < stops.length - 1 && normalized <= stops[i + 1]));
-    const fraction = (normalized - stops[index]) / (stops[index + 1] - stops[index]);
-    const from = meterColors[index].match(/[a-f0-9]{2}/gi)!.map((part) => parseInt(part, 16));
-    const to = meterColors[index + 1].match(/[a-f0-9]{2}/gi)!.map((part) => parseInt(part, 16));
-    const rgb = from.map((value, channel) => Math.round(value + (to[channel] - value) * fraction));
-    return `#${rgb.map((value) => value.toString(16).padStart(2, "0")).join("")}`;
-  }
-
-  const meterSegments = 36;
   const notchAngle = START_ANGLE + progressForDb(0) * SWEEP_ANGLE;
   const [notchStartX, notchStartY] = anglePoint(notchAngle, 14);
   const [notchEndX, notchEndY] = anglePoint(notchAngle, 17);
@@ -279,30 +263,12 @@ function RotaryCellKnobView({ row, col, db, inputPeakDb, onChange, onCommit }: R
         viewBox="0 0 48 48"
       >
         <path d={arcPath(START_ANGLE, START_ANGLE + SWEEP_ANGLE, 21)} fill="none" stroke="#34423e" strokeWidth="2.5" />
-        {meterProgress > 0 && Array.from({ length: meterSegments }, (_, index) => {
-          const segmentStart = index / meterSegments;
-          if (segmentStart >= meterProgress) return null;
-          const segmentEnd = Math.min((index + 1) / meterSegments, meterProgress);
-          return (
-            <path
-              key={index}
-              d={arcPath(
-                START_ANGLE + SWEEP_ANGLE * segmentStart,
-                START_ANGLE + SWEEP_ANGLE * segmentEnd,
-                21,
-              )}
-              fill="none"
-              stroke={meterColorAt((segmentStart + segmentEnd) / 2)}
-              strokeLinecap="butt"
-              strokeWidth="2.5"
-            />
-          );
-        })}
         <line x1={notchStartX} y1={notchStartY} x2={notchEndX} y2={notchEndY} stroke="#f1ca75" strokeWidth="1.3" />
         <circle cx="24" cy="24" r="13" fill="#202d2a" stroke="#53645d" strokeWidth="1" />
         <line x1="24" y1="24" x2={pointerX} y2={pointerY} stroke="#e9b18f" strokeLinecap="round" strokeWidth="2" />
         <circle cx="24" cy="24" r="2" fill="#d6e2dc" />
       </svg>
+      {previewDb !== null && <KnobMeter col={col} db={previewDb} />}
       {tooltip && (
         <div className="rotary-tooltip" style={tooltipStyle} role="tooltip">
           <strong>{formatDb(previewDb)}</strong>
@@ -359,6 +325,5 @@ export const RotaryCellKnob = memo(
   (previous, next) =>
     previous.row === next.row
     && previous.col === next.col
-    && previous.db === next.db
-    && previous.inputPeakDb === next.inputPeakDb,
+    && previous.db === next.db,
 );

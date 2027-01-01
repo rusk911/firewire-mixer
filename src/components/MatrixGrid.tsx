@@ -51,18 +51,11 @@ function MatrixCell({
     () => matrixStore.getGain(row, col),
     () => matrixStore.getGain(row, col),
   );
-  const inputPeakDb = useSyncExternalStore(
-    (listener) => matrixStore.subscribeInputPeak(col, listener),
-    () => matrixStore.getInputPeak(col),
-    () => matrixStore.getInputPeak(col),
-  );
-
   return (
     <RotaryCellKnob
       row={row}
       col={col}
       db={db}
-      inputPeakDb={inputPeakDb}
       onChange={onChange}
       onCommit={onCommit}
     />
