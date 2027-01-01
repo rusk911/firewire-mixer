@@ -544,7 +544,7 @@ mod tests {
         DeviceInfo {
             node_path: node.to_owned(), guid: guid.map(str::to_owned), family: None, vendor_id: None, model_id: None,
             vendor_name: None, model_name: None, nickname: None, name: node.to_owned(),
-            protocol: None, supported, monitor_available: false, is_host_controller: false,
+            protocol: None, supported, monitor_available: false, reverb_available: false, is_host_controller: false,
             scan_error: None,
         }
     }

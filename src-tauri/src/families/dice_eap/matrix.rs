@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+use firewire_dice_protocols::avid::Mbox3Protocol;
 use firewire_dice_protocols::focusrite::spro14::SPro14Protocol;
 use firewire_dice_protocols::focusrite::spro26::SPro26Protocol;
 use firewire_dice_protocols::focusrite::spro40::SPro40Protocol;
@@ -89,6 +90,7 @@ struct CachedMatrix {
 
 #[derive(Clone, Copy)]
 pub(super) enum ProtocolKind {
+    Mbox3,
     SaffirePro14,
     SaffirePro26,
     SaffirePro40,
@@ -129,6 +131,7 @@ impl ProtocolKind {
         }
 
         match (device.vendor_id, device.model_id) {
+            (Some(0x00a07e), Some(0x000004)) => Ok(Self::Mbox3),
             (Some(0x00130e), Some(0x000009)) => Ok(Self::SaffirePro14),
             (Some(0x00130e), Some(0x000012)) => Ok(Self::SaffirePro26),
             (Some(0x00130e), Some(0x000005 | 0x000007 | 0x0000de)) => {
@@ -406,6 +409,9 @@ fn read_matrix(
     global: &GlobalParameters,
 ) -> Result<CachedMatrix, String> {
     match protocol {
+        ProtocolKind::Mbox3 => {
+            read_matrix_for::<Mbox3Protocol>(protocol, device, node_path, transport, global)
+        }
         ProtocolKind::SaffirePro14 => {
             read_matrix_for::<SPro14Protocol>(protocol, device, node_path, transport, global)
         }
@@ -555,6 +561,7 @@ fn write_coefficients(
     previous: &mut MixerCoefficientParams,
 ) -> Result<(), String> {
     match protocol {
+        ProtocolKind::Mbox3 => write_coefficients_for::<Mbox3Protocol>(transport, sections, caps, next, previous),
         ProtocolKind::SaffirePro14 => write_coefficients_for::<SPro14Protocol>(transport, sections, caps, next, previous),
         ProtocolKind::SaffirePro26 => write_coefficients_for::<SPro26Protocol>(transport, sections, caps, next, previous),
         ProtocolKind::SaffirePro40 => write_coefficients_for::<SPro40Protocol>(transport, sections, caps, next, previous),
@@ -589,6 +596,7 @@ fn read_peak_entries(
     caps: &ExtensionCaps,
 ) -> Result<PeakParams, String> {
     match protocol {
+        ProtocolKind::Mbox3 => read_peak_entries_for::<Mbox3Protocol>(transport, sections, caps),
         ProtocolKind::SaffirePro14 => read_peak_entries_for::<SPro14Protocol>(transport, sections, caps),
         ProtocolKind::SaffirePro26 => read_peak_entries_for::<SPro26Protocol>(transport, sections, caps),
         ProtocolKind::SaffirePro40 => read_peak_entries_for::<SPro40Protocol>(transport, sections, caps),
@@ -793,9 +801,22 @@ fn format_id(id: Option<u32>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{coefficient_to_db, db_to_coefficient, poll_with_reconnect, MatrixStore};
+    use super::{coefficient_to_db, db_to_coefficient, poll_with_reconnect, MatrixStore, ProtocolKind};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
+
+    #[test]
+    fn mbox_profile_selects_mbox_protocol_only_for_the_identified_model() {
+        let mut device = crate::transport::discovery::DeviceInfo {
+            node_path: "/dev/fw1".to_owned(), guid: None, family: Some(crate::families::DeviceFamily::DiceEap),
+            vendor_id: Some(0x00a07e), model_id: Some(0x000004), vendor_name: None, model_name: None,
+            nickname: None, name: "Avid Mbox 3 Pro".to_owned(), protocol: Some("DICE".to_owned()),
+            supported: true, monitor_available: false, reverb_available: true, is_host_controller: false, scan_error: None,
+        };
+        assert!(matches!(ProtocolKind::for_device(&device), Ok(ProtocolKind::Mbox3)));
+        device.model_id = Some(5);
+        assert!(ProtocolKind::for_device(&device).is_err());
+    }
 
     #[test]
     fn shutdown_stops_all_pollers_and_rejects_new_ones() {

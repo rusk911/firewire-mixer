@@ -28,6 +28,7 @@ pub struct DeviceInfo {
     pub protocol: Option<String>,
     pub supported: bool,
     pub monitor_available: bool,
+    pub reverb_available: bool,
     pub is_host_controller: bool,
     pub scan_error: Option<String>,
 }
@@ -50,6 +51,12 @@ struct ConfigRomInfo {
 }
 
 const HARDWARE_PROFILES: &[HardwareProfile] = &[
+    HardwareProfile {
+        vendor_id: 0x00a07e,
+        model_id: 0x000004,
+        name: "Avid Mbox 3 Pro",
+        protocol: "DICE",
+    },
     HardwareProfile {
         vendor_id: 0x000a92,
         model_id: 0x000011,
@@ -174,6 +181,7 @@ fn inspect_device(path: &Path) -> DeviceInfo {
         protocol: None,
         supported: false,
         monitor_available: false,
+        reverb_available: false,
         is_host_controller: false,
         scan_error: None,
     };
@@ -241,6 +249,7 @@ fn inspect_device(path: &Path) -> DeviceInfo {
     device.supported = profile.is_some();
     device.monitor_available = info.vendor_id == 0x00130e
         && matches!(info.model_id, 0x000009 | 0x000012 | 0x000005 | 0x000007 | 0x0000de);
+    device.reverb_available = (info.vendor_id, info.model_id) == (0x00a07e, 0x000004);
     if let Some(profile) = profile {
         device.name = profile.name.to_owned();
         device.protocol = Some(profile.protocol.to_owned());
@@ -402,6 +411,15 @@ fn read_text_descriptor(rom: &[u8], entry_offset: usize, relative_offset: usize)
 mod tests {
     use super::{parse_config_rom, parse_guid, HARDWARE_PROFILES};
     use crate::families::fireface::Model;
+
+    #[test]
+    fn matches_avid_mbox_3_pro_profile() {
+        let profile = HARDWARE_PROFILES.iter()
+            .find(|profile| profile.vendor_id == 0x00a07e && profile.model_id == 0x000004)
+            .expect("Mbox 3 Pro profile");
+        assert_eq!(profile.name, "Avid Mbox 3 Pro");
+        assert_eq!(profile.protocol, "DICE");
+    }
 
     #[test]
     fn identifies_fireface_from_unit_version_without_claiming_support() {

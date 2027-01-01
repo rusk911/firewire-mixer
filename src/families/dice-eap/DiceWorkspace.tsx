@@ -7,6 +7,7 @@ import { DiceHeader } from "./DiceHeader";
 import { MixerTab } from "./tabs/MixerTab";
 import { MatrixTab } from "./tabs/MatrixTab";
 import { MonitorTab } from "./tabs/MonitorTab";
+import { ReverbTab } from "./tabs/ReverbTab";
 import { RouterTab } from "./tabs/RouterTab";
 import { SettingsTab } from "./tabs/SettingsTab";
 import type { MatrixState, MeterUpdate, PresetCatalog, WorkspaceProps } from "../../types";
@@ -14,11 +15,11 @@ import { matrixStore, useMatrixStore, useRouterState } from "./matrixStore";
 import { mixerHasRouting } from "./mixerMath";
 import { useRemoteBuses } from "./remoteBuses";
 
-type Tab = "Mixer" | "Monitor" | "Matrix" | "Router" | "Settings";
+type Tab = "Mixer" | "Monitor" | "Matrix" | "Router" | "Reverb" | "Settings";
 type WindowPreferences = { width: number; height: number; tab: Tab };
 
 function isTab(value: unknown): value is Tab {
-  return value === "Mixer" || value === "Monitor" || value === "Matrix" || value === "Router" || value === "Settings";
+  return value === "Mixer" || value === "Monitor" || value === "Matrix" || value === "Router" || value === "Reverb" || value === "Settings";
 }
 
 export function DiceWorkspace({
@@ -68,9 +69,10 @@ export function DiceWorkspace({
       ...(device.monitor_available ? ["Monitor" as const] : []),
       ...(mixerConnected === false ? [] : ["Matrix" as const]),
       "Router",
+      ...(device.reverb_available ? ["Reverb" as const] : []),
       "Settings",
     ],
-    [device.monitor_available, mixerConnected],
+    [device.monitor_available, device.reverb_available, mixerConnected],
   );
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
@@ -475,6 +477,11 @@ export function DiceWorkspace({
         {activeTab === "Router" && (
           <div className="workspace-pane">
             <RouterTab active device={device} node={node} />
+          </div>
+        )}
+        {activeTab === "Reverb" && device.reverb_available && (
+          <div className="workspace-pane">
+            <ReverbTab key={node} node={node} guid={device.guid} />
           </div>
         )}
         {activeTab === "Settings" && (
