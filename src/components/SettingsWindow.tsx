@@ -13,6 +13,7 @@ type SettingsState = {
 };
 
 type SurfaceDevice = { id: string; name: string };
+type IntegrationStatus = "unavailable" | "add" | "fix" | "integrated";
 
 function isFontSize(value: string): value is SettingsState["font_size"] {
   return value === "small" || value === "medium" || value === "large";
@@ -28,6 +29,21 @@ export default function SettingsWindow() {
   const [debugLogLoading, setDebugLogLoading] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
   const [surfaceDevices, setSurfaceDevices] = useState<SurfaceDevice[]>([]);
+  const [integration, setIntegration] = useState<IntegrationStatus>("unavailable");
+  const [launchOnStartup, setLaunchOnStartup] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    invoke<IntegrationStatus>("get_desktop_integration").then(
+      (status) => { if (active) setIntegration(status); },
+      (reason) => { if (active) setError(`Desktop integration: ${String(reason)}`); },
+    );
+    invoke<boolean | null>("get_launch_on_startup").then(
+      (enabled) => { if (active) setLaunchOnStartup(enabled); },
+      (reason) => { if (active) setError(`Launch on startup: ${String(reason)}`); },
+    );
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -158,6 +174,38 @@ export default function SettingsWindow() {
         {error && <div className="workspace-error" role="alert">{error}</div>}
         {tab === "System" ? (
           <section aria-label="System settings">
+            {(integration === "add" || integration === "fix") && (
+              <p>
+                <button type="button" className="settings-action" disabled={saving} onClick={() => {
+                  setSaving(true);
+                  setError("");
+                  void invoke<IntegrationStatus>("install_desktop_integration")
+                    .then(async (status) => {
+                      setIntegration(status);
+                      setLaunchOnStartup(await invoke<boolean | null>("get_launch_on_startup"));
+                    })
+                    .catch((reason: unknown) => setError(`Desktop integration: ${String(reason)}`))
+                    .finally(() => setSaving(false));
+                }}>
+                  {integration === "add" ? "Add desktop integration" : "Fix system integration"}
+                </button>
+              </p>
+            )}
+            {launchOnStartup !== null && (
+              <p>
+                <label className="settings-checkbox">
+                  <input type="checkbox" checked={launchOnStartup} disabled={saving}
+                    onChange={(event) => {
+                      setSaving(true);
+                      setError("");
+                      void invoke<boolean>("set_launch_on_startup", { enabled: event.currentTarget.checked })
+                        .then(setLaunchOnStartup, (reason: unknown) => setError(`Launch on startup: ${String(reason)}`))
+                        .finally(() => setSaving(false));
+                    }} />
+                  <span>Launch on system startup</span>
+                </label>
+              </p>
+            )}
             <label className="settings-checkbox">
               <input type="checkbox" checked={settings?.websockets_enabled ?? false}
                 disabled={!settings || saving}

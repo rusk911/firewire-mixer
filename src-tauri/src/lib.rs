@@ -1,4 +1,5 @@
 mod app;
+mod desktop_integration;
 pub mod commands;
 pub mod debug_log;
 pub mod families;
@@ -50,6 +51,12 @@ pub fn register_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri
         settings::set_websockets_enabled,
         settings::set_mackie_enabled,
         settings::set_mackie_device,
+        settings::get_device_startup_settings,
+        settings::set_device_startup_settings,
+        desktop_integration::get_desktop_integration,
+        desktop_integration::install_desktop_integration,
+        desktop_integration::get_launch_on_startup,
+        desktop_integration::set_launch_on_startup,
         surface::list_surface_devices,
         surface::surface_publish,
         remote::publish_remote_buses,

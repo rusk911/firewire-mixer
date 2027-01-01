@@ -28,6 +28,13 @@ struct AppSettings {
     mackie_device: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct DeviceStartupSettings {
+    pub open_on_startup: bool,
+    pub start_minimized: bool,
+}
+
 #[derive(Serialize)]
 pub struct SettingsState {
     compatibility_mode: bool,
@@ -80,18 +87,22 @@ fn load(directory: &Path) -> Result<AppSettings, String> {
 }
 
 fn save(directory: &Path, settings: &AppSettings) -> Result<(), String> {
-    let path = directory.join(SETTINGS_FILE);
+    save_json(&directory.join(SETTINGS_FILE), settings)
+}
+
+fn save_json(path: &Path, settings: &impl Serialize) -> Result<(), String> {
+    let directory = path.parent().ok_or_else(|| format!("Invalid settings path: {}", path.display()))?;
     let data = serde_json::to_vec_pretty(settings).map_err(|error| error.to_string())?;
     fs::create_dir_all(directory)
         .map_err(|error| format!("Could not create configuration directory: {error}"))?;
     let nonce = SystemTime::now().duration_since(UNIX_EPOCH)
         .map_err(|error| error.to_string())?.as_nanos();
-    let temporary = directory.join(format!(".app-settings.{}.{}.tmp", std::process::id(), nonce));
+    let temporary = directory.join(format!(".firemix-settings.{}.{}.tmp", std::process::id(), nonce));
     let result = (|| {
         let mut file = OpenOptions::new().write(true).create_new(true).open(&temporary)?;
         file.write_all(&data)?;
         file.sync_all()?;
-        fs::rename(&temporary, &path)
+        fs::rename(&temporary, path)
     })();
     if result.is_err() {
         let _ = fs::remove_file(&temporary);
@@ -113,7 +124,29 @@ pub fn startup_mackie() -> Result<(bool, Option<String>), String> {
     Ok((settings.mackie_enabled, settings.mackie_device))
 }
 
-fn update_mackie(
+fn device_settings_path(directory: &Path, guid: &str) -> Result<PathBuf, String> {
+    if guid.len() != 16 || !guid.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("Invalid device GUID".to_owned());
+    }
+    Ok(directory.join(format!("{}-window-settings.json", guid.to_ascii_lowercase())))
+}
+
+fn load_device_startup(directory: &Path, guid: &str) -> Result<DeviceStartupSettings, String> {
+    let path = device_settings_path(directory, guid)?;
+    match fs::read(&path) {
+        Ok(data) => serde_json::from_slice(&data)
+            .map_err(|error| format!("Invalid device window settings {}: {error}", path.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(DeviceStartupSettings::default()),
+        Err(error) => Err(format!("Could not read device window settings {}: {error}", path.display())),
+    }
+}
+
+pub fn device_startup(runtime: &SettingsRuntime, guid: &str) -> Result<DeviceStartupSettings, String> {
+    let _guard = runtime.lock.lock().map_err(|error| format!("Application settings lock failed: {error}"))?;
+    load_device_startup(&settings_directory()?, guid)
+}
+
+fn update_settings(
     runtime: &SettingsRuntime,
     change: impl FnOnce(&mut AppSettings),
 ) -> Result<(AppSettings, SettingsState), String> {
@@ -144,7 +177,7 @@ pub async fn set_mackie_enabled<R: tauri::Runtime>(
     surface: State<'_, Arc<crate::surface::SurfaceManager>>,
     enabled: bool,
 ) -> Result<SettingsState, String> {
-    let (settings, state) = update_mackie(&runtime, |settings| settings.mackie_enabled = enabled)?;
+    let (settings, state) = update_settings(&runtime, |settings| settings.mackie_enabled = enabled)?;
     // The setting stays saved even if the device cannot be opened right now; the error is shown to the user.
     apply_mackie(app, &surface, &settings)?;
     Ok(state)
@@ -157,7 +190,7 @@ pub async fn set_mackie_device<R: tauri::Runtime>(
     surface: State<'_, Arc<crate::surface::SurfaceManager>>,
     device: Option<String>,
 ) -> Result<SettingsState, String> {
-    let (settings, state) = update_mackie(&runtime, |settings| settings.mackie_device = device)?;
+    let (settings, state) = update_settings(&runtime, |settings| settings.mackie_device = device)?;
     apply_mackie(app, &surface, &settings)?;
     Ok(state)
 }
@@ -216,6 +249,26 @@ pub fn set_font_size(
     Ok(runtime.state(settings))
 }
 
+#[tauri::command]
+pub fn get_device_startup_settings(
+    runtime: State<'_, SettingsRuntime>,
+    guid: String,
+) -> Result<DeviceStartupSettings, String> {
+    device_startup(&runtime, &guid)
+}
+
+#[tauri::command]
+pub fn set_device_startup_settings(
+    runtime: State<'_, SettingsRuntime>,
+    guid: String,
+    settings: DeviceStartupSettings,
+) -> Result<DeviceStartupSettings, String> {
+    let _guard = runtime.lock.lock().map_err(|error| format!("Application settings lock failed: {error}"))?;
+    let path = device_settings_path(&settings_directory()?, &guid)?;
+    save_json(&path, &settings)?;
+    Ok(settings)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,6 +294,23 @@ mod tests {
     fn older_settings_default_font_size_to_small() {
         let settings: AppSettings = serde_json::from_str(r#"{"compatibility_mode":true}"#).expect("load older settings");
         assert_eq!(settings.font_size, FontSize::Small);
+    }
+
+    #[test]
+    fn device_window_settings_are_independent_and_persistent() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos();
+        let directory = std::env::temp_dir().join(format!("firemix-device-settings-{}-{nonce}", std::process::id()));
+        let first = "00130e0401408671";
+        let second = "00130e0401408672";
+        let settings = DeviceStartupSettings { open_on_startup: true, start_minimized: true };
+        assert_eq!(load_device_startup(&directory, first).expect("default"), DeviceStartupSettings::default());
+        save_json(&device_settings_path(&directory, first).expect("path"), &settings).expect("save");
+        assert_eq!(load_device_startup(&directory, first).expect("saved"), settings);
+        assert_eq!(load_device_startup(&directory, second).expect("other device"), DeviceStartupSettings::default());
+        assert!(device_settings_path(&directory, "../not-a-guid").is_err());
+        fs::write(device_settings_path(&directory, second).expect("path"), "{invalid").expect("write invalid");
+        assert!(load_device_startup(&directory, second).is_err());
+        fs::remove_dir_all(directory).expect("cleanup");
     }
 
     #[test]
