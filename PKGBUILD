@@ -11,6 +11,7 @@ depends=(
   'alsa-lib'
   'openssl'
   'libhinawa'
+  'libhitaki'
 )
 makedepends=(
   'git'

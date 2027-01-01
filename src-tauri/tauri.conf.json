@@ -17,7 +17,7 @@
     "icon": ["icons/icon.png"],
     "linux": {
       "deb": {
-        "depends": ["libhinawa4"]
+        "depends": ["libhinawa4", "libhitaki0"]
       }
     }
   }

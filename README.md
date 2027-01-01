@@ -1,5 +1,8 @@
 # FireMix (Modern Linux FireWire Audio Interface Mixer)
 Mixer for firewire audio interfaces
+
+See [device support and testing status](docs/DEVICES.md) for the full list.
+
 ![FireMix main DICE EAP interface](img/main-mixer.png)
 ![FireMix main DICE EAP interface](img/monitor-bus.png)
 ![FireMix matrix DICE EAP interface](img/matrix.png)
@@ -9,6 +12,23 @@ Mixer for firewire audio interfaces
 
 Fireface 400, 800, UCX, and 802 support is experimental and has not been tested
 with hardware. The FireWire UFX is not supported by the upstream protocol crate.
+
+MOTU UltraLite (original FireWire), 828mkII, 896HD, and Traveler mixer support is
+experimental and has not been tested with hardware. The Mixer and Matrix tabs
+control the four stereo mix buses and their per-bus physical input levels; Mixer also
+controls pan, mute, solo, bus levels, and bus destinations. Values are displayed
+on a 0–100 scale, mapped to native 0–128 positions, not calibrated dB. The
+matrix represents each stereo mix as one row; pan is controlled separately. Playback channels, live meters,
+input trims, physical output levels, and effects are not exposed. Mixer state
+is read from the hardware and is not included in FireMix presets or snapshots.
+Adjacent inputs can be linked in the Mixer without changing their hardware
+settings; subsequent linked adjustments affect both channels. Differing values
+remain visible until adjusted. Input links, labels, and colors are saved per
+device and bus on this computer; double-click a bus tab to rename it.
+Double-click a fader to set maximum or pan to center; Alt-click sets minimum
+and Ctrl-click sets 75%.
+Use Refresh to read changes made on the device. Lower monitor volume before
+testing: changing the mix or its destination affects audio immediately.
 
 Avid Mbox 3 Pro support is experimental and has not been tested with hardware.
 Its DICE mixer, matrix and router use the upstream device specification. The
@@ -82,7 +102,7 @@ sudo apt upgrade
 
 ## Installation (Arch Linux)
 
-Firewire Mixer provides a signed `pacman` repository containing both `firemix` and its `libhinawa-git` dependency (which is installed automatically).
+Firewire Mixer provides a signed `pacman` repository containing `firemix` and its `libhinawa-git` and `libhitaki-git` dependencies (which are installed automatically).
 
 Add the repository signing key and repository entry, then install the package:
 
@@ -98,13 +118,13 @@ rm -f /tmp/firemix-archive-keyring.asc
 printf '\n[firemix]\nServer = https://rusk911.github.io/firewire-mixer/archlinux/$arch\n' \
   | sudo tee -a /etc/pacman.conf
 
-# Sync package databases and install Firewire Mixer (including libhinawa-git)
+# Sync package databases and install Firewire Mixer and its dependencies
 sudo pacman -Syu firemix
 ```
 
 ### Updating
 
-Once installed, Firewire Mixer and `libhinawa-git` update alongside your other system packages:
+Once installed, Firewire Mixer and its dependencies update alongside your other system packages:
 
 ```bash
 sudo pacman -Syu
@@ -122,7 +142,7 @@ Install the system packages required to build the Tauri application:
 sudo apt update
 sudo apt install -y build-essential pkg-config curl wget file libssl-dev \
         libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev libayatana-appindicator3-dev \
-        libhinawa-dev libasound2-dev
+        libhinawa-dev libhitaki-dev libasound2-dev
 ```
 
 `libwebkit2gtk-4.1-dev` provides the WebKitGTK, JavaScriptCoreGTK, and libsoup
@@ -202,6 +222,7 @@ its tabs can switch to the other buses. Closing the device window disconnects
 remote clients. Controls cover levels, balance, mute, solo and PFM; routing,
 stereo links and label editing remain in the desktop application. Changes are
 applied through the device window and saved with the mixer configuration.
+Double-tap a remote fader to set it to maximum.
 Channel and master level meters follow the desktop mixer, including PFM; meter
 polling continues while the server is enabled even if another device tab is open.
 On a touch screen, drag vertically on a fader to change its level or horizontally
@@ -286,5 +307,5 @@ In each device window, **Settings → Mixer → Open device window on startup**
 opens that device if it is found by the first successful scan. **Start
 minimized** applies to that device's window. Devices connected later can still
 be opened from the tray.
-The Debian package requires the `libhinawa4` runtime package to be available in
+The Debian package requires the `libhinawa4` and `libhitaki0` runtime packages to be available in
 the target distribution's repositories.

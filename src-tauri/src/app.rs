@@ -99,6 +99,7 @@ pub fn run<R: Runtime>(builder: tauri::Builder<R>) {
             app.manage(Arc::new(MonitorSessions::default()));
             app.manage(Arc::new(crate::families::bebob::projectmix::ProjectMixSessions::default()));
             app.manage(Arc::new(crate::families::fireface::session::Sessions::default()));
+            app.manage(Arc::new(crate::families::motu::Sessions::default()));
             app.manage(Arc::new(tokio::sync::Mutex::new(())));
             let app_handle = app.handle().clone();
             let scanner = tauri::async_runtime::spawn(async move {

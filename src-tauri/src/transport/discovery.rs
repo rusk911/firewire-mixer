@@ -9,10 +9,13 @@ use firewire_dice_protocols::tcat::{
 use glib::{MainContext, MainLoop};
 use hinawa::prelude::{FwNodeExt, FwNodeExtManual};
 use hinawa::{FwNode, FwReq};
+use firewire_motu_protocols::config_rom::MotuConfigRom;
+use ieee1212_config_rom::ConfigRom;
 use serde::Serialize;
 
 const DICE_TIMEOUT_MS: u32 = 100;
 const RME_VENDOR_ID: u32 = 0x000a35;
+const MOTU_VENDOR_ID: u32 = 0x0001f2;
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct DeviceInfo {
@@ -46,6 +49,7 @@ struct ConfigRomInfo {
     vendor_id: u32,
     model_id: u32,
     fireface_model_id: Option<u32>,
+    motu_model_id: Option<u32>,
     vendor_name: Option<String>,
     model_name: Option<String>,
 }
@@ -258,6 +262,11 @@ fn inspect_device(path: &Path) -> DeviceInfo {
         device.name = model.name().to_owned();
         device.protocol = Some("Fireface".to_owned());
         device.supported = true;
+    } else if let Some(model) = info.motu_model_id.and_then(crate::families::motu::Model::from_id) {
+        device.name = model.name().to_owned();
+        device.nickname = Some(device.name.clone());
+        device.protocol = Some("MOTU".to_owned());
+        device.supported = true;
     } else if let Some(name) = device.model_name.as_ref().or(device.vendor_name.as_ref()) {
         device.name = name.clone();
     }
@@ -315,12 +324,16 @@ fn parse_config_rom(rom: &[u8]) -> Option<ConfigRomInfo> {
     let fireface_model_id = (vendor_id == RME_VENDOR_ID)
         .then(|| unit_entry.and_then(|(offset, relative)| read_unit_version(rom, offset, relative)))
         .flatten();
-    model_id = fireface_model_id.or(model_id);
+    let motu_model_id = (vendor_id == MOTU_VENDOR_ID)
+        .then(|| ConfigRom::try_from(rom).ok()?.get_unit_data().map(|unit| unit.model_id))
+        .flatten();
+    model_id = fireface_model_id.or(motu_model_id).or(model_id);
 
     Some(ConfigRomInfo {
         vendor_id,
         model_id: model_id?,
         fireface_model_id,
+        motu_model_id,
         vendor_name,
         model_name,
     })
@@ -470,6 +483,24 @@ mod tests {
         rom[0] = 3;
         assert_eq!(parse_guid(&rom), None);
         assert_eq!(parse_guid(&[4]), None);
+    }
+
+    #[test]
+    fn identifies_motu_from_unit_version_and_specifier() {
+        let mut rom = vec![0; 48];
+        rom[0] = 4;
+        rom[20..24].copy_from_slice(&[0, 2, 0, 0]);
+        rom[24..28].copy_from_slice(&[0x03, 0, 0x01, 0xf2]);
+        rom[28..32].copy_from_slice(&[0xd1, 0, 0, 1]);
+        rom[32..36].copy_from_slice(&[0, 3, 0, 0]);
+        rom[36..40].copy_from_slice(&[0x12, 0, 0x01, 0xf2]);
+        rom[40..44].copy_from_slice(&[0x13, 0, 0, 0x0d]);
+        rom[44..48].copy_from_slice(&[0x17, 0, 0, 1]);
+        let info = parse_config_rom(&rom).expect("valid MOTU ROM");
+        assert_eq!(info.motu_model_id, Some(0x0d));
+        assert_eq!(info.model_id, 0x0d);
+        rom[39] = 0xff;
+        assert!(parse_config_rom(&rom).is_none());
     }
 
     #[test]

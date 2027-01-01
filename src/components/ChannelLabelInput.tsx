@@ -41,6 +41,7 @@ export function ChannelLabelInput({
   colorId,
   onSave,
   onColorChange,
+  disabled = false,
 }: {
   value: string;
   fallback?: string;
@@ -48,6 +49,7 @@ export function ChannelLabelInput({
   colorId?: string | null;
   onSave: (value: string) => void;
   onColorChange: (colorId: string | null) => void;
+  disabled?: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -111,6 +113,7 @@ export function ChannelLabelInput({
 
   function chooseColor(nextColorId: string | null) {
     setMenuPosition(null);
+    if (disabled) return;
     if (nextColorId !== (colorId ?? null)) onColorChange(nextColorId);
     inputRef.current?.focus({ preventScroll: true });
   }
@@ -119,6 +122,7 @@ export function ChannelLabelInput({
     <>
       <input
         ref={inputRef}
+        disabled={disabled}
         className={`strip-label-input${resolvedColor ? " has-label-color" : ""}`}
         style={labelStyle}
         aria-label={label}
@@ -156,6 +160,7 @@ export function ChannelLabelInput({
         onContextMenu={(event) => {
           event.preventDefault();
           event.stopPropagation();
+          if (disabled) return;
           const anchor = event.currentTarget.getBoundingClientRect();
           const currentIdx = Math.max(
             0,

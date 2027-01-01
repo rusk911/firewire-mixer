@@ -1,4 +1,4 @@
-export type DeviceFamily = "dice_eap" | "bebob" | "fireface";
+export type DeviceFamily = "dice_eap" | "bebob" | "fireface" | "motu";
 
 export interface DeviceInfo {
   node_path: string;

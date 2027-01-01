@@ -21,7 +21,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config curl wget file libssl-dev \
             libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev libayatana-appindicator3-dev \
-            libhinawa-dev libasound2-dev
+            libhinawa-dev libhitaki-dev libasound2-dev
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -83,6 +83,15 @@ jobs:
             rm -rf /tmp/libhinawa-git
             git clone https://aur.archlinux.org/libhinawa-git.git /tmp/libhinawa-git
             cd /tmp/libhinawa-git
+            PKGDEST="$1" makepkg --syncdeps --noconfirm --install
+          ' _ "$GITHUB_WORKSPACE/arch-packages"
+
+      - name: Build and install libhitaki-git from AUR
+        run: |
+          sudo -u builder bash -lc '
+            set -euo pipefail
+            git clone https://aur.archlinux.org/libhitaki-git.git /tmp/libhitaki-git
+            cd /tmp/libhitaki-git
             PKGDEST="$1" makepkg --syncdeps --noconfirm --install
           ' _ "$GITHUB_WORKSPACE/arch-packages"
 
