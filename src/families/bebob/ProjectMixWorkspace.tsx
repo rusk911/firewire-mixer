@@ -3,6 +3,7 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { Headphones } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChannelLabelInput } from "../../components/ChannelLabelInput";
+import { DeviceStartupSettings } from "../../components/DeviceStartupSettings";
 import { useControlSurface, type SurfaceCommand, type SurfaceStrip } from "../../surface";
 import type { DeviceInfo } from "../../types";
 
@@ -583,6 +584,7 @@ function ProjectMixMixer({ node }: { node: string }) {
 
 function ProjectMixSettings({ device, node }: { device: DeviceInfo; node: string }) {
   const [copyStatus, setCopyStatus] = useState("");
+  const [section, setSection] = useState<"Device" | "Mixer">("Device");
 
   async function copyDebugLog() {
     setCopyStatus("");
@@ -596,6 +598,12 @@ function ProjectMixSettings({ device, node }: { device: DeviceInfo; node: string
   }
 
   return <section className="projectmix-settings" aria-label="ProjectMix device settings">
+    <nav className="workspace-tabs" aria-label="Settings sections">
+      {(["Device", "Mixer"] as const).map((name) => <button key={name} type="button"
+        className={section === name ? "workspace-tab is-active" : "workspace-tab"}
+        aria-current={section === name ? "page" : undefined} onClick={() => setSection(name)}>{name}</button>)}
+    </nav>
+    {section === "Device" ? <>
     <h2>Device</h2>
     <dl>
       <div><dt>Name</dt><dd>{device.name}</dd></div>
@@ -609,6 +617,10 @@ function ProjectMixSettings({ device, node }: { device: DeviceInfo; node: string
       <button type="button" onClick={() => void copyDebugLog()}>Copy debug log</button>
       {copyStatus && <span role="status">{copyStatus}</span>}
     </div>
+    </> : <section aria-label="Mixer settings">
+      <h2>Mixer</h2>
+      <DeviceStartupSettings guid={device.guid} />
+    </section>}
   </section>;
 }
 

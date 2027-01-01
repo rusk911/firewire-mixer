@@ -452,6 +452,9 @@ textarea,
   line-height: 1.5;
 }
 
+.device-startup-options { display: grid; justify-items: start; gap: 12px; margin-top: 20px; }
+.device-startup-options .settings-suboption { margin-left: 24px; }
+
 .settings-diagnostics { display: grid; min-height: 100%; align-content: start; gap: 12px; }
 .settings-diagnostics h2 { margin: 0; font-size: calc(16px * var(--font-scale, 1)); }
 .settings-diagnostics-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

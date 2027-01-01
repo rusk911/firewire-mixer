@@ -21,6 +21,7 @@ struct AppState<R: Runtime> {
     tray_menu: Menu<R>,
     quit_requested: AtomicBool,
     scanner: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    startup_scan_pending: AtomicBool,
 }
 
 impl<R: Runtime> AppState<R> {
@@ -31,6 +32,7 @@ impl<R: Runtime> AppState<R> {
             tray_menu,
             quit_requested: AtomicBool::new(false),
             scanner: Mutex::new(None),
+            startup_scan_pending: AtomicBool::new(true),
         }
     }
 }
@@ -40,6 +42,9 @@ pub fn run<R: Runtime>(builder: tauri::Builder<R>) {
         .setup(|app| {
             // Tauri's WebKitGTK runtime dispatches the GLib default context on Linux.
             let _main_context = glib::MainContext::default();
+            let integration = crate::desktop_integration::DesktopIntegration::new();
+            crate::desktop_integration::check_startup(&integration);
+            app.manage(integration);
             let menu = build_tray_menu(app, &[])?;
             let icon = app.default_window_icon().cloned().ok_or_else(|| {
                 std::io::Error::other("FireMix default window icon is not configured")
@@ -181,6 +186,9 @@ async fn refresh_devices<R: Runtime>(app: &AppHandle<R>) {
         return;
     }
 
+    let startup_windows = take_startup_windows(&state.startup_scan_pending, &devices, |guid| {
+        crate::settings::device_startup(&app.state::<crate::settings::SettingsRuntime>(), guid)
+    });
     let previous = {
         let mut current = state
             .devices
@@ -194,6 +202,20 @@ async fn refresh_devices<R: Runtime>(app: &AppHandle<R>) {
 
     if let Err(error) = rebuild_tray_menu(app, &state.tray_menu, &devices) {
         eprintln!("Failed to update FireMix tray menu: {error}");
+    }
+
+    if !startup_windows.is_empty() {
+        let handle = app.clone();
+        if let Err(error) = app.run_on_main_thread(move || {
+            if handle.state::<AppState<R>>().quit_requested.load(Ordering::Acquire) {
+                return;
+            }
+            for (node, guid, minimized) in startup_windows {
+                open_mixer_window(&handle, &node, Some((&guid, minimized)));
+            }
+        }) {
+            eprintln!("Failed to open startup mixer windows: {error}");
+        }
     }
 
     for device in previous.iter().filter(|device| device.supported) {
@@ -335,7 +357,7 @@ fn handle_tray_menu<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
             app.exit(0);
         });
     } else if let Some(node_path) = id.strip_prefix("open_device:") {
-        open_mixer_window(app, node_path);
+        open_mixer_window(app, node_path, None);
     }
 }
 
@@ -359,7 +381,30 @@ fn open_settings_window<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-fn open_mixer_window<R: Runtime>(app: &AppHandle<R>, node_path: &str) {
+fn take_startup_windows(
+    pending: &AtomicBool,
+    devices: &[DeviceInfo],
+    mut load: impl FnMut(&str) -> Result<crate::settings::DeviceStartupSettings, String>,
+) -> Vec<(String, String, bool)> {
+    if !pending.swap(false, Ordering::AcqRel) {
+        return Vec::new();
+    }
+    let mut windows = Vec::new();
+    for device in devices.iter().filter(|device| device.supported) {
+        let Some(guid) = device.guid.as_deref() else {
+            eprintln!("Cannot load startup settings for {}: device has no GUID", device.node_path);
+            continue;
+        };
+        match load(guid) {
+            Ok(settings) if settings.open_on_startup => windows.push((device.node_path.clone(), guid.to_owned(), settings.start_minimized)),
+            Ok(_) => {}
+            Err(error) => eprintln!("Could not load startup settings for {}: {error}", device.node_path),
+        }
+    }
+    windows
+}
+
+fn open_mixer_window<R: Runtime>(app: &AppHandle<R>, node_path: &str, startup: Option<(&str, bool)>) {
     let device = app
         .try_state::<AppState<R>>()
         .and_then(|state| {
@@ -374,13 +419,22 @@ fn open_mixer_window<R: Runtime>(app: &AppHandle<R>, node_path: &str) {
     let Some(device) = device else {
         return;
     };
+    if startup.is_some_and(|(guid, _)| device.guid.as_deref() != Some(guid)) {
+        return;
+    }
     let Some(label) = window_label(node_path) else {
         return;
     };
 
     if let Some(window) = app.get_webview_window(&label) {
+        if startup.is_some() {
+            return;
+        }
         if let Err(error) = window.show() {
             eprintln!("Failed to show mixer window {label}: {error}");
+        }
+        if let Err(error) = window.unminimize() {
+            eprintln!("Failed to unminimize mixer window {label}: {error}");
         }
         if let Err(error) = window.set_focus() {
             eprintln!("Failed to focus mixer window {label}: {error}");
@@ -409,9 +463,14 @@ fn open_mixer_window<R: Runtime>(app: &AppHandle<R>, node_path: &str) {
     match WebviewWindowBuilder::new(app, &label, WebviewUrl::App(url.into()))
         .title(format!("FireMix - {nickname}"))
         .inner_size(initial_width, initial_height)
+        .focused(!startup.is_some_and(|(_, minimized)| minimized))
         .build()
     {
         Ok(window) => {
+            if startup.is_some_and(|(_, minimized)| minimized)
+                && let Err(error) = window.minimize() {
+                    eprintln!("Failed to minimize mixer window {label}: {error}");
+                }
             let matrix_store = app.state::<Arc<MatrixStore>>().inner().clone();
             let sessions = app.state::<Arc<MixerSessions>>().inner().clone();
             let monitor = app.state::<Arc<MonitorSessions>>().inner().clone();
@@ -465,4 +524,39 @@ fn window_label(node_path: &str) -> Option<String> {
         return None;
     }
     Some(format!("mixer_fw{node}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn device(node: &str, guid: Option<&str>, supported: bool) -> DeviceInfo {
+        DeviceInfo {
+            node_path: node.to_owned(), guid: guid.map(str::to_owned), family: None, vendor_id: None, model_id: None,
+            vendor_name: None, model_name: None, nickname: None, name: node.to_owned(),
+            protocol: None, supported, monitor_available: false, is_host_controller: false,
+            scan_error: None,
+        }
+    }
+
+    #[test]
+    fn startup_opens_only_configured_supported_devices_with_individual_modes() {
+        let devices = [
+            device("/dev/fw1", Some("one"), true), device("/dev/fw2", Some("two"), true),
+            device("/dev/fw3", Some("three"), true), device("/dev/fw4", Some("four"), false),
+            device("/dev/fw5", None, true), device("/dev/fw6", Some("bad"), true),
+        ];
+        let pending = AtomicBool::new(true);
+        let windows = take_startup_windows(&pending, &devices, |guid| match guid {
+            "one" => Ok(crate::settings::DeviceStartupSettings { open_on_startup: true, start_minimized: true }),
+            "two" => Ok(crate::settings::DeviceStartupSettings { open_on_startup: true, start_minimized: false }),
+            "three" => Ok(crate::settings::DeviceStartupSettings { open_on_startup: false, start_minimized: true }),
+            _ => Err("invalid settings".to_owned()),
+        });
+        assert_eq!(windows, vec![("/dev/fw1".to_owned(), "one".to_owned(), true), ("/dev/fw2".to_owned(), "two".to_owned(), false)]);
+        assert!(take_startup_windows(&pending, &devices, |_| panic!("later scans must not load settings")).is_empty());
+        let empty_pending = AtomicBool::new(true);
+        assert!(take_startup_windows(&empty_pending, &[], |_| panic!("no devices")).is_empty());
+        assert!(take_startup_windows(&empty_pending, &devices, |_| panic!("later scans must not load settings")).is_empty());
+    }
 }

@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
+import { DeviceStartupSettings } from "../../../components/DeviceStartupSettings";
 import type { DeviceInfo, PresetCatalog } from "../../../types";
 import { useMatrixStore, useRouterState } from "../matrixStore";
 import { mixerBusHasDestination, mixerBusTabs } from "../mixerMath";
@@ -314,6 +315,7 @@ export function SettingsTab({
             </button>
             <p>Hide mixer channels that are disconnected and buses that have no destination ports assigned.
               A stereo channel stays visible if either side is connected.</p>
+            <DeviceStartupSettings guid={device.guid} />
           </section>
         )}
         {section === "Preset" && (

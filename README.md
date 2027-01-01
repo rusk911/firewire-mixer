@@ -234,5 +234,14 @@ on its first run. By default, the packages are written to
 target directory. AppImages normally need FUSE 2 on the system where they run
 (`libfuse2` or `libfuse2t64`, depending on the distribution). Build on a
 distribution no newer than the oldest intended target to improve compatibility.
+When running the AppImage, use **Settings → System → Add desktop integration**
+to add FireMix to your application menu for the current user. If you move the
+AppImage, use **Fix system integration** in the same place to update its launcher.
+When a FireMix desktop entry is installed, **Settings → System → Launch on
+system startup** enables or disables launching it at login for the current user.
+In each device window, **Settings → Mixer → Open device window on startup**
+opens that device if it is found by the first successful scan. **Start
+minimized** applies to that device's window. Devices connected later can still
+be opened from the tray.
 The Debian package requires the `libhinawa4` runtime package to be available in
 the target distribution's repositories.
