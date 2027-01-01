@@ -40,7 +40,7 @@ function PeakMeter({ read, label }: { read: () => (number | null)[]; label: stri
   );
 }
 
-function Fader({ value, max, label, onChange, intervalMs = 0 }: {
+export function Fader({ value, max, label, onChange, intervalMs = 0 }: {
   value: number | null;
   max: number;
   label: string;
@@ -225,7 +225,7 @@ function Fader({ value, max, label, onChange, intervalMs = 0 }: {
   );
 }
 
-function PanControl({ value, label, onChange }: { value: number; label: string; onChange: (value: number) => void }) {
+export function PanControl({ value, label, onChange }: { value: number; label: string; onChange: (value: number) => void }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
   const [hover, setHover] = useState(false);

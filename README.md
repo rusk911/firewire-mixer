@@ -7,6 +7,21 @@ Mixer for firewire audio interfaces
 ![FireMix Saffire PRO 40 monitor tab](img/saffire_pro_40.png)
 ![FireMix main ProjectMix interface](img/projectmix.png)
 
+Fireface 400, 800, UCX, and 802 support is experimental and has not been tested
+with hardware. The FireWire UFX is not supported by the upstream protocol crate.
+
+Opening a Fireface mixer clears its write-only matrix, sets hardware outputs to
+0 dB, and restores the last FireMix mixer state if one exists. On first use the
+matrix is silent. Lower monitor volume before testing: restoring a saved mix
+can produce sound. Mixer settings and labels are saved per device GUID; they
+cannot be read back from the hardware. FX return meters are unavailable.
+
+The sample rate is displayed read-only because the audio host controls it.
+Clock-source changes are blocked while an ALSA PCM is open or its status is
+unavailable. The device configuration is write-only: changing clock source can
+reset unreadable settings such as phantom power, nominal levels and digital
+routing to defaults. FireMix displays a warning before applying it.
+
 ## Download
 
 You can download the latest version of Firewire Mixer from the [GitHub Releases](https://github.com/rusk911/firewire-mixer/releases) page.

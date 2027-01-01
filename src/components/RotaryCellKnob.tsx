@@ -6,6 +6,8 @@ interface RotaryCellKnobProps {
   row: number;
   col: number;
   db: number | null;
+  meter?: boolean;
+  maxDb?: number;
   onChange: (db: number | null) => void;
   onCommit: (db: number | null) => void;
 }
@@ -32,8 +34,8 @@ const START_ANGLE = 135;
 const SWEEP_ANGLE = 270;
 const WHEEL_COMMIT_DELAY_MS = 50;
 
-function progressForDb(db: number): number {
-  return Math.max(0, Math.min(1, (db - MIN_DB) / (MAX_DB - MIN_DB)));
+function progressForDb(db: number, maxDb: number): number {
+  return Math.max(0, Math.min(1, (db - MIN_DB) / (maxDb - MIN_DB)));
 }
 
 function anglePoint(angle: number, radius: number): [number, number] {
@@ -52,11 +54,11 @@ function formatDb(db: number | null): string {
   return db === null ? "-inf dB" : `${db.toFixed(1)} dB`;
 }
 
-function clampDb(db: number): number {
-  return Math.max(MIN_DB, Math.min(MAX_DB, db));
+function clampDb(db: number, maxDb: number): number {
+  return Math.max(MIN_DB, Math.min(maxDb, db));
 }
 
-function RotaryCellKnobView({ row, col, db, onChange, onCommit }: RotaryCellKnobProps) {
+function RotaryCellKnobView({ row, col, db, meter = true, maxDb = MAX_DB, onChange, onCommit }: RotaryCellKnobProps) {
   const [previewDb, setPreviewDb] = useState<number | null>(db);
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
   const [editorPosition, setEditorPosition] = useState<TooltipState | null>(null);
@@ -145,7 +147,7 @@ function RotaryCellKnobView({ row, col, db, onChange, onCommit }: RotaryCellKnob
     }
 
     const step = event.shiftKey ? 0.1 : 0.35;
-    const next = clampDb(active.startDb + (active.startY - event.clientY) * step);
+    const next = clampDb(active.startDb + (active.startY - event.clientY) * step, maxDb);
     if (Math.abs(event.clientY - active.startY) > 2) active.moved = true;
     if (active.moved && next !== active.lastDb) {
       active.lastDb = next;
@@ -180,7 +182,7 @@ function RotaryCellKnobView({ row, col, db, onChange, onCommit }: RotaryCellKnob
       setValue(-12);
     } else if (event.shiftKey) {
       event.preventDefault();
-      setValue(MAX_DB);
+      setValue(maxDb);
     }
   }
 
@@ -188,7 +190,7 @@ function RotaryCellKnobView({ row, col, db, onChange, onCommit }: RotaryCellKnob
     event.preventDefault();
     event.stopPropagation();
     const startDb = pendingWheelValue.current?.db ?? previewDb ?? MIN_DB;
-    const next = clampDb(startDb + (event.deltaY < 0 ? 0.5 : -0.5));
+    const next = clampDb(startDb + (event.deltaY < 0 ? 0.5 : -0.5), maxDb);
     pendingWheelValue.current = { db: next };
     setPreviewDb(next);
     onChange(next);
@@ -221,13 +223,13 @@ function RotaryCellKnobView({ row, col, db, onChange, onCommit }: RotaryCellKnob
       setEditorError("Enter a dB value or -inf");
       return;
     }
-    setValue(clampDb(value));
+    setValue(clampDb(value, maxDb));
     setEditorPosition(null);
   }
 
-  const knobProgress = previewDb === null ? 0 : progressForDb(previewDb);
+  const knobProgress = previewDb === null ? 0 : progressForDb(previewDb, maxDb);
   const pointerAngle = START_ANGLE + knobProgress * SWEEP_ANGLE;
-  const notchAngle = START_ANGLE + progressForDb(0) * SWEEP_ANGLE;
+  const notchAngle = START_ANGLE + progressForDb(0, maxDb) * SWEEP_ANGLE;
   const [notchStartX, notchStartY] = anglePoint(notchAngle, 14);
   const [notchEndX, notchEndY] = anglePoint(notchAngle, 17);
   const [pointerX, pointerY] = anglePoint(pointerAngle, 11);
@@ -268,12 +270,12 @@ function RotaryCellKnobView({ row, col, db, onChange, onCommit }: RotaryCellKnob
         <line x1="24" y1="24" x2={pointerX} y2={pointerY} stroke="#e9b18f" strokeLinecap="round" strokeWidth="2" />
         <circle cx="24" cy="24" r="2" fill="#d6e2dc" />
       </svg>
-      {previewDb !== null && <KnobMeter col={col} db={previewDb} />}
+      {meter && previewDb !== null && <KnobMeter col={col} db={previewDb} />}
       {tooltip && (
         <div className="rotary-tooltip" style={tooltipStyle} role="tooltip">
           <strong>{formatDb(previewDb)}</strong>
           <span>Double-click · 0 dB</span>
-          <span>Shift-click · +12 dB</span>
+          <span>Shift-click · +{maxDb} dB</span>
           <span>Ctrl-click · -12 dB</span>
           <span>Alt-click · -inf</span>
           <span>Right-click · enter value</span>
@@ -325,5 +327,7 @@ export const RotaryCellKnob = memo(
   (previous, next) =>
     previous.row === next.row
     && previous.col === next.col
-    && previous.db === next.db,
+    && previous.db === next.db
+    && previous.meter === next.meter
+    && previous.maxDb === next.maxDb,
 );

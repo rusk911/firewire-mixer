@@ -98,6 +98,7 @@ pub fn run<R: Runtime>(builder: tauri::Builder<R>) {
             app.manage(Arc::new(MixerSessions::default()));
             app.manage(Arc::new(MonitorSessions::default()));
             app.manage(Arc::new(crate::families::bebob::projectmix::ProjectMixSessions::default()));
+            app.manage(Arc::new(crate::families::fireface::session::Sessions::default()));
             app.manage(Arc::new(tokio::sync::Mutex::new(())));
             let app_handle = app.handle().clone();
             let scanner = tauri::async_runtime::spawn(async move {
@@ -219,9 +220,12 @@ async fn refresh_devices<R: Runtime>(app: &AppHandle<R>) {
     }
 
     for device in previous.iter().filter(|device| device.supported) {
-        if !devices.iter().any(|current| current.node_path == device.node_path) {
+        if !devices.iter().any(|current| current.node_path == device.node_path && current.guid == device.guid) {
             app.state::<Arc<MatrixStore>>().invalidate(&device.node_path);
             app.state::<Arc<RestoreStatus>>().set(&device.node_path, None);
+            if device.family == Some(DeviceFamily::Fireface) {
+                app.state::<Arc<crate::families::fireface::session::Sessions>>().forget(&device.node_path);
+            }
             close_mixer_window(app, &device.node_path);
         }
     }
@@ -476,12 +480,18 @@ fn open_mixer_window<R: Runtime>(app: &AppHandle<R>, node_path: &str, startup: O
             let monitor = app.state::<Arc<MonitorSessions>>().inner().clone();
             let status = app.state::<Arc<RestoreStatus>>().inner().clone();
             let surface = app.state::<Arc<crate::surface::SurfaceManager>>().inner().clone();
+            let fireface_sessions = app.state::<Arc<crate::families::fireface::session::Sessions>>().inner().clone();
+            let is_fireface = device.family == Some(DeviceFamily::Fireface);
             let label = label.clone();
             let node_path = node_path.to_owned();
             window.on_window_event(move |event| {
                 if matches!(event, WindowEvent::Destroyed) {
                     surface.release_window(&label);
                     remote.forget(&node_path);
+                    if is_fireface {
+                        fireface_sessions.close(&node_path);
+                        return;
+                    }
                     matrix_store.stop_peak_polling(&node_path);
                     let store = matrix_store.clone();
                     let sessions = sessions.clone();
@@ -559,4 +569,5 @@ mod tests {
         assert!(take_startup_windows(&empty_pending, &[], |_| panic!("no devices")).is_empty());
         assert!(take_startup_windows(&empty_pending, &devices, |_| panic!("later scans must not load settings")).is_empty());
     }
+
 }

@@ -12,6 +12,12 @@ pub mod transport;
 pub fn register_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
         commands::list_devices,
+        commands::get_fireface_info,
+        commands::get_fireface_meters,
+        commands::get_fireface_mixer,
+        commands::set_fireface_mixer,
+        commands::get_fireface_clock,
+        commands::set_fireface_clock,
         commands::get_debug_log,
         commands::get_mixer_state,
         commands::set_mixer_control,

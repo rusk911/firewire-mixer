@@ -17,6 +17,8 @@ function applyFontSize(size: FontSize) {
 
 function Root() {
   const [settingsError, setSettingsError] = useState("");
+  const params = new URLSearchParams(window.location.search);
+  const windowKind = params.get("window");
 
   useEffect(() => {
     let active = true;
@@ -46,12 +48,11 @@ function Root() {
       active = false;
       unlisten?.();
     };
-  }, []);
+  }, [windowKind]);
 
   return <>
     {settingsError && <div className="settings-load-error" role="alert">Could not load application settings: {settingsError}</div>}
-    {new URLSearchParams(window.location.search).get("window") === "settings"
-      ? <SettingsWindow />
+    {windowKind === "settings" ? <SettingsWindow />
       : <App />}
   </>;
 }

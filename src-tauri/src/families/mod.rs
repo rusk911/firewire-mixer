@@ -1,5 +1,6 @@
 pub mod bebob;
 pub mod dice_eap;
+pub mod fireface;
 
 use serde::Serialize;
 
@@ -10,6 +11,7 @@ use crate::transport::discovery::DeviceInfo;
 pub enum DeviceFamily {
     DiceEap,
     Bebob,
+    Fireface,
 }
 
 pub trait DeviceFamilyDriver: Sync {
@@ -20,8 +22,9 @@ pub trait DeviceFamilyDriver: Sync {
 pub fn driver_for_device(device: &DeviceInfo) -> Option<&'static dyn DeviceFamilyDriver> {
     static DICE_EAP: dice_eap::Driver = dice_eap::Driver;
     static BEBOB: bebob::Driver = bebob::Driver;
+    static FIREFACE: fireface::Driver = fireface::Driver;
 
-    [&DICE_EAP as &dyn DeviceFamilyDriver, &BEBOB as &dyn DeviceFamilyDriver]
+    [&DICE_EAP as &dyn DeviceFamilyDriver, &BEBOB as &dyn DeviceFamilyDriver, &FIREFACE as &dyn DeviceFamilyDriver]
         .into_iter()
         .find(|driver| driver.supports(device))
 }

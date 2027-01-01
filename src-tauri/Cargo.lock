@@ -994,6 +994,7 @@ dependencies = [
  "dirs",
  "firewire-bebob-protocols",
  "firewire-dice-protocols",
+ "firewire-fireface-protocols",
  "futures-util",
  "glib 0.20.12",
  "hinawa",
@@ -1031,6 +1032,16 @@ dependencies = [
  "hinawa",
  "ieee1212-config-rom",
  "ta1394-avc-general",
+]
+
+[[package]]
+name = "firewire-fireface-protocols"
+version = "0.2.0"
+source = "git+https://github.com/alsa-project/snd-firewire-ctl-services?rev=7654d40cb0e62426e460c0b94605e2a4b506d6bb#7654d40cb0e62426e460c0b94605e2a4b506d6bb"
+dependencies = [
+ "glib 0.20.12",
+ "hinawa",
+ "ieee1212-config-rom",
 ]
 
 [[package]]
@@ -2447,7 +2458,7 @@ version = "0.7.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "680998035259dcfcafe653688bf2aa6d3e2dc05e98be6ab46afb089dc84f1df8"
 dependencies = [
- "proc-macro-crate 3.5.0",
+ "proc-macro-crate 1.3.1",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
