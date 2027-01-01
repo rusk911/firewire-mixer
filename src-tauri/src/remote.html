@@ -4,54 +4,55 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>FireMix monitor</title>
+  <link rel="stylesheet" href="/theme.css">
   <style>
     * { box-sizing: border-box; }
     html, body { width: 100%; height: 100%; margin: 0; }
-    body { display: flex; flex-direction: column; color: #e8efeb; background: #101b1a; font: 14px "IBM Plex Sans", "Noto Sans", sans-serif; }
-    header { display: flex; align-items: center; gap: 16px; min-height: 46px; padding: 8px 14px; border-bottom: 1px solid #33423e; background: #172321; }
-    h1 { overflow: hidden; margin: 0; color: #f0eee3; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
-    #status { margin: 0 0 0 auto; color: #a6b5aa; font-size: 11px; text-align: right; }
+    body { display: flex; flex-direction: column; color: var(--theme-text, #e8efeb); background: var(--theme-bg, #101b1a); font: 14px "IBM Plex Sans", "Noto Sans", sans-serif; }
+    header { display: flex; align-items: center; gap: 16px; min-height: 46px; padding: 8px 14px; border-bottom: 1px solid var(--theme-line, #33423e); background: var(--theme-surface, #172321); }
+    h1 { overflow: hidden; margin: 0; color: var(--theme-text-strong, #f0eee3); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+    #status { margin: 0 0 0 auto; color: var(--theme-muted, #a6b5aa); font-size: 11px; text-align: right; }
     #status:not([data-connected="true"]) { color: #ff9a88; }
-    #fullscreen { display: none; flex: 0 0 auto; min-height: 36px; padding: 0 10px; border: 1px solid #506159; border-radius: 3px; background: #283932; color: #e8efeb; font: inherit; font-size: 11px; cursor: pointer; }
+    #fullscreen { display: none; flex: 0 0 auto; min-height: 36px; padding: 0 10px; border: 1px solid var(--theme-control-border, #506159); border-radius: 3px; background: var(--theme-control, #283932); color: var(--theme-text, #e8efeb); font: inherit; font-size: 11px; cursor: pointer; }
     #fullscreen[data-visible="true"] { display: block; }
     #fullscreen-message { margin: 0; padding: 6px 14px; border-bottom: 1px solid #72483d; background: #35251f; color: #ff9a88; font-size: 11px; }
     #fullscreen-message:empty { display: none; }
-    #tabs { display: flex; flex: 0 0 44px; min-width: 0; gap: 2px; padding: 3px 8px 0; overflow-x: auto; border-bottom: 1px solid #405149; background: #101b19; }
-    #tabs button { flex: 0 0 auto; min-width: 75px; max-width: 180px; padding: 0 12px; overflow: hidden; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #96aaa0; font: inherit; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-    #tabs button[aria-current="page"] { border-bottom-color: #e58b60; color: #f5d0ba; background: #26332d; }
+    #tabs { display: flex; flex: 0 0 44px; min-width: 0; gap: 2px; padding: 3px 8px 0; overflow-x: auto; border-bottom: 1px solid var(--theme-line, #33423e); background: var(--theme-tab-bg, #141f1d); }
+    #tabs button { flex: 0 0 auto; min-width: 75px; max-width: 180px; padding: 0 12px; overflow: hidden; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--theme-muted, #96aaa0); font: inherit; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+    #tabs button[aria-current="page"] { border-bottom-color: var(--theme-accent, #e58b60); color: var(--theme-label-accent, #f5d0ba); background: var(--theme-accent-soft, #26332d); }
     #mixer { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr) 120px; min-width: 0; min-height: 0; overflow-y: auto; }
     .channels { display: flex; min-width: 0; min-height: 380px; overflow-x: auto; }
-    .strip { display: grid; flex: 1 0 112px; grid-template-rows: 36px 40px 36px minmax(160px, 1fr) 24px 40px; align-items: center; gap: 4px; min-width: 0; padding: 8px 6px 10px; border-right: 1px solid #394a42; background: linear-gradient(180deg, #25352f, #192723 70%, #1b2925); }
-    .master { grid-template-rows: 36px 40px 36px minmax(160px, 1fr) 24px 40px; min-height: 380px; padding-inline: 9px; border-right: 0; border-left: 2px solid #a2684c; background: linear-gradient(180deg, #37443b, #23332b 70%, #26362e); box-shadow: -4px 0 12px #0004; }
-    .name { display: block; min-width: 0; padding: 7px 5px; overflow: hidden; border: 1px solid #475b50; border-radius: 3px; background: #111c18; color: #d3ddd7; font-size: 11px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+    .strip { display: grid; flex: 1 0 112px; grid-template-rows: 36px 40px 36px minmax(160px, 1fr) 24px 40px; align-items: center; gap: 4px; min-width: 0; padding: 8px 6px 10px; border-right: 1px solid var(--theme-line-strong, #394a42); background: linear-gradient(180deg, var(--theme-strip-top, #25352f), var(--theme-strip-mid, #192723) 70%, var(--theme-strip-bottom, #1b2925)); }
+    .master { grid-template-rows: 36px 40px 36px minmax(160px, 1fr) 24px 40px; min-height: 380px; padding-inline: 9px; border-right: 0; border-left: 2px solid var(--theme-accent, #a2684c); background: linear-gradient(180deg, var(--theme-strip-top, #37443b), var(--theme-strip-mid, #23332b) 70%, var(--theme-strip-bottom, #26362e)); box-shadow: -4px 0 12px #0004; }
+    .name { display: block; min-width: 0; padding: 7px 5px; overflow: hidden; border: 1px solid var(--theme-control-border, #475b50); border-radius: 3px; background: var(--theme-input, #111c18); color: var(--theme-text, #d3ddd7); font-size: 11px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
     .name.has-label-color { border-color: rgba(255, 255, 255, 0.28); border-color: color-mix(in srgb, var(--label-bg) 70%, var(--label-fg)); background: var(--label-bg); color: var(--label-fg); }
     .master-heading { display: grid; min-width: 0; gap: 2px; }
-    .master-heading span { color: #e3a782; font-size: 10px; font-weight: 700; }
-    .master-heading strong { overflow: hidden; color: #f0eee3; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+    .master-heading span { color: var(--theme-label-accent, #e3a782); font-size: 10px; font-weight: 700; }
+    .master-heading strong { overflow: hidden; color: var(--theme-text-strong, #f0eee3); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
     .top-controls, .actions { display: flex; min-width: 0; gap: 4px; }
-    .top-controls button, .actions button { flex: 1 1 0; min-width: 0; min-height: 40px; padding: 0 4px; border: 1px solid #506159; border-radius: 3px; background: #283932; color: #a7b8ae; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
-    .top-controls button[aria-pressed="true"] { border-color: #bd805c; background: #654330; color: #ffe0bd; }
+    .top-controls button, .actions button { flex: 1 1 0; min-width: 0; min-height: 40px; padding: 0 4px; border: 1px solid var(--theme-control-border, #506159); border-radius: 3px; background: var(--theme-control, #283932); color: var(--theme-muted, #a7b8ae); font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+    .top-controls button[aria-pressed="true"] { border-color: #bd805c; background: var(--theme-control-active, #654330); color: #ffe0bd; }
     .actions button[aria-label="solo"][aria-pressed="true"] { border-color: #e4a95c; background: #88612c; color: #fff2cc; }
     .actions button[aria-label="mute"][aria-pressed="true"] { border-color: #df7064; background: #833f38; color: #ffe1dd; }
     .pan-area { position: relative; }
-    .pan-area::after { position: absolute; top: 14px; left: 50%; width: 1px; height: 8px; background: #d4dfd6; content: ""; pointer-events: none; }
+    .pan-area::after { position: absolute; top: 14px; left: 50%; width: 1px; height: 8px; background: var(--theme-text, #d4dfd6); content: ""; pointer-events: none; }
     .pan { appearance: none; width: 100%; height: 36px; margin: 0; background: transparent; cursor: pointer; touch-action: none; }
-    .pan::-webkit-slider-runnable-track { height: 5px; border: 1px solid #53675b; border-radius: 2px; background: linear-gradient(to right, #101b16 0 var(--pan-start), #dc9a70 var(--pan-start) var(--pan-end), #101b16 var(--pan-end) 100%); }
+    .pan::-webkit-slider-runnable-track { height: 5px; border: 1px solid var(--theme-control-border, #53675b); border-radius: 2px; background: linear-gradient(to right, var(--theme-deep, #101b16) 0 var(--pan-start), var(--theme-accent, #dc9a70) var(--pan-start) var(--pan-end), var(--theme-deep, #101b16) var(--pan-end) 100%); }
     .pan::-webkit-slider-thumb { appearance: none; width: 16px; height: 22px; margin-top: -9px; border: 1px solid #d5c9b8; border-radius: 2px; background: linear-gradient(90deg, #7d827a, #e0e5d9 45%, #909c90); box-shadow: 0 1px 3px #0009; }
-    .pan::-moz-range-track { height: 4px; border: 1px solid #53675b; border-radius: 2px; background: linear-gradient(to right, #101b16 0 var(--pan-start), #dc9a70 var(--pan-start) var(--pan-end), #101b16 var(--pan-end) 100%); }
+    .pan::-moz-range-track { height: 4px; border: 1px solid var(--theme-control-border, #53675b); border-radius: 2px; background: linear-gradient(to right, var(--theme-deep, #101b16) 0 var(--pan-start), var(--theme-accent, #dc9a70) var(--pan-start) var(--pan-end), var(--theme-deep, #101b16) var(--pan-end) 100%); }
     .pan::-moz-range-thumb { width: 14px; height: 20px; border: 1px solid #d5c9b8; border-radius: 2px; background: linear-gradient(90deg, #7d827a, #e0e5d9 45%, #909c90); box-shadow: 0 1px 3px #0009; }
     .fader-area { display: flex; justify-content: center; gap: 3px; width: 100%; height: 100%; padding: 4px 0; }
     .fader-rail { position: relative; width: 64px; height: 100%; }
-    .fader-slot { position: absolute; top: 15px; bottom: 15px; left: 39px; width: 6px; border: 1px solid #52625a; border-radius: 3px; background: #0a110e; box-shadow: inset 1px 0 2px #000; }
-    .fader-tick { position: absolute; left: 28px; width: 11px; height: 1px; background: #9cad9f; pointer-events: none; }
-    .fader-tick span { position: absolute; top: -5px; right: 13px; color: #9cad9f; font: 10px "IBM Plex Mono", monospace; white-space: nowrap; }
+    .fader-slot { position: absolute; top: 15px; bottom: 15px; left: 39px; width: 6px; border: 1px solid var(--theme-control-border, #52625a); border-radius: 3px; background: var(--theme-deep, #0a110e); box-shadow: inset 1px 0 2px #000; }
+    .fader-tick { position: absolute; left: 28px; width: 11px; height: 1px; background: var(--theme-muted, #9cad9f); pointer-events: none; }
+    .fader-tick span { position: absolute; top: -5px; right: 13px; color: var(--theme-muted, #9cad9f); font: 10px "IBM Plex Mono", monospace; white-space: nowrap; }
     .fader-cap { position: absolute; left: 29px; width: 26px; height: 30px; border: 1px solid #75867b; border-radius: 3px; background: linear-gradient(to bottom, #f1f4eb 0 8%, #aab8a9 9% 25%, #d7dfd1 26% 43%, #48594f 44% 52%, #d7dfd1 53% 71%, #a6b5a5 72% 91%, #788b7e 92%); box-shadow: 0 2px 4px #000a; pointer-events: none; }
     .fader { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; writing-mode: vertical-lr; direction: rtl; cursor: pointer; touch-action: none; }
-    .fader-rail:focus-within .fader-cap { outline: 2px solid #e5a678; outline-offset: 2px; }
+    .fader-rail:focus-within .fader-cap { outline: 2px solid var(--theme-accent-bright, #e5a678); outline-offset: 2px; }
     .meters { display: flex; flex: 0 0 12px; height: 100%; gap: 2px; padding: 2px 0; }
-    .meter { position: relative; flex: 1; height: 100%; overflow: hidden; border: 1px solid #34463d; background: #0b1510; }
+    .meter { position: relative; flex: 1; height: 100%; overflow: hidden; border: 1px solid var(--theme-line-strong, #34463d); background: var(--theme-deep, #0b1510); }
     .meter-fill { position: absolute; inset: 0; background: linear-gradient(to top, #5ab886 0%, #7fc469 72%, #d7bc57 90%, #e1735f 100%); clip-path: inset(calc(100% - var(--level, 0%)) 0 0 0); transition: clip-path 90ms linear; }
-    .value { color: #d9e3dc; font: 12px "IBM Plex Mono", monospace; text-align: center; }
+    .value { color: var(--theme-text, #d9e3dc); font: 12px "IBM Plex Mono", monospace; text-align: center; }
     @media (max-width: 420px) { #mixer { grid-template-columns: minmax(0, 1fr) 98px; } .strip { flex-basis: 100px; } }
     @media (orientation: landscape) and (max-height: 600px) {
       header { min-height: 40px; padding: 2px max(14px, env(safe-area-inset-right)) 2px max(14px, env(safe-area-inset-left)); }

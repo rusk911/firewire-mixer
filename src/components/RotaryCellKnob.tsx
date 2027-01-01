@@ -264,11 +264,11 @@ function RotaryCellKnobView({ row, col, db, meter = true, maxDb = MAX_DB, onChan
         tabIndex={0}
         viewBox="0 0 48 48"
       >
-        <path d={arcPath(START_ANGLE, START_ANGLE + SWEEP_ANGLE, 21)} fill="none" stroke="#34423e" strokeWidth="2.5" />
-        <line x1={notchStartX} y1={notchStartY} x2={notchEndX} y2={notchEndY} stroke="#f1ca75" strokeWidth="1.3" />
-        <circle cx="24" cy="24" r="13" fill="#202d2a" stroke="#53645d" strokeWidth="1" />
-        <line x1="24" y1="24" x2={pointerX} y2={pointerY} stroke="#e9b18f" strokeLinecap="round" strokeWidth="2" />
-        <circle cx="24" cy="24" r="2" fill="#d6e2dc" />
+        <path d={arcPath(START_ANGLE, START_ANGLE + SWEEP_ANGLE, 21)} fill="none" stroke="var(--theme-line-strong, #34423e)" strokeWidth="2.5" />
+        <line x1={notchStartX} y1={notchStartY} x2={notchEndX} y2={notchEndY} stroke="var(--theme-accent-bright, #f1ca75)" strokeWidth="1.3" />
+        <circle cx="24" cy="24" r="13" fill="var(--theme-surface-raised, #202d2a)" stroke="var(--theme-line-strong, #53645d)" strokeWidth="1" />
+        <line x1="24" y1="24" x2={pointerX} y2={pointerY} stroke="var(--theme-label-accent, #e9b18f)" strokeLinecap="round" strokeWidth="2" />
+        <circle cx="24" cy="24" r="2" fill="var(--theme-text, #d6e2dc)" />
       </svg>
       {meter && previewDb !== null && <KnobMeter col={col} db={previewDb} />}
       {tooltip && (

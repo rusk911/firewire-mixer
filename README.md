@@ -165,6 +165,19 @@ the normal `<device_guid>.json` configuration. The last loaded user preset can b
 overwritten with **Save** in the device tab bar or **Ctrl+S**; built-in presets
 must be saved as a new user preset from the Preset section.
 
+## Themes
+
+Open **Settings → Appearance** from the tray to choose **Dark gray**, **Light
+ivory**, **Blue aqua**, or **Green forest** (the default color scheme). Theme
+changes apply immediately to all open FireMix windows. Channel label colors
+remain independent of the application theme.
+
+Use **Export selected theme as CSS** to save an editable copy in
+`$XDG_CONFIG_HOME/firemix/themes/` (normally `~/.config/firemix/themes/`).
+Select the exported theme in the Appearance page after editing; use **Reload
+theme CSS** to apply later edits without restarting FireMix. Remote mixer pages
+pick up the selected theme when refreshed.
+
 ## Remote mixer buses
 
 Enable **Settings → System → Enable websockets server** to share the mixer buses

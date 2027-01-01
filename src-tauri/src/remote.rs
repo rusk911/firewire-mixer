@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, State as AxumState};
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
@@ -133,6 +134,7 @@ impl RemoteServer {
             let (stop, receiver) = oneshot::channel();
             let router = Router::new()
                 .route("/", get(index))
+                .route("/theme.css", get(theme_css))
                 .route("/ws/{guid}/{bus}", get(websocket))
                 .with_state(self.shared.clone());
             self.shared.enabled.store(true, Ordering::Release);
@@ -184,6 +186,13 @@ impl RemoteServer {
 
 async fn index() -> Html<&'static str> {
     Html(include_str!("remote.html"))
+}
+
+async fn theme_css() -> Response {
+    match crate::settings::selected_theme_css() {
+        Ok(css) => ([(CONTENT_TYPE, "text/css; charset=utf-8"), (CACHE_CONTROL, "no-store")], css).into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error).into_response(),
+    }
 }
 
 async fn websocket(

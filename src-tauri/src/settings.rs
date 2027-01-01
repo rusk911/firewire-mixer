@@ -8,6 +8,14 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 const SETTINGS_FILE: &str = "app-settings.json";
+const THEMES_DIRECTORY: &str = "themes";
+
+const BUILTIN_THEMES: [(&str, &str, &str); 4] = [
+    ("dark-gray", "Dark gray", include_str!("themes/dark-gray.css")),
+    ("light-ivory", "Light ivory", include_str!("themes/light-ivory.css")),
+    ("blue-aqua", "Blue aqua", include_str!("themes/blue-aqua.css")),
+    ("green-forest", "Green forest", include_str!("themes/green-forest.css")),
+];
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -18,14 +26,29 @@ pub enum FontSize {
     Large,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 struct AppSettings {
     compatibility_mode: bool,
     font_size: FontSize,
+    #[serde(default = "default_theme")]
+    theme: String,
     websockets_enabled: bool,
     mackie_enabled: bool,
     mackie_device: Option<String>,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            compatibility_mode: false,
+            font_size: FontSize::default(),
+            theme: default_theme(),
+            websockets_enabled: false,
+            mackie_enabled: false,
+            mackie_device: None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -40,9 +63,27 @@ pub struct SettingsState {
     compatibility_mode: bool,
     restart_required: bool,
     font_size: FontSize,
+    theme: String,
     websockets_enabled: bool,
     mackie_enabled: bool,
     mackie_device: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ThemeInfo {
+    id: String,
+    name: String,
+    builtin: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ThemeSelection {
+    id: String,
+    css: String,
+}
+
+fn default_theme() -> String {
+    "green-forest".to_owned()
 }
 
 pub struct SettingsRuntime {
@@ -63,6 +104,7 @@ impl SettingsRuntime {
             compatibility_mode: settings.compatibility_mode,
             restart_required: settings.compatibility_mode != self.startup_compatibility_mode,
             font_size: settings.font_size,
+            theme: settings.theme,
             websockets_enabled: settings.websockets_enabled,
             mackie_enabled: settings.mackie_enabled,
             mackie_device: settings.mackie_device,
@@ -74,6 +116,128 @@ fn settings_directory() -> Result<PathBuf, String> {
     dirs::config_dir()
         .map(|path| path.join("firemix"))
         .ok_or_else(|| "Could not determine the configuration directory".to_owned())
+}
+
+fn themes_directory() -> Result<PathBuf, String> {
+    Ok(settings_directory()?.join(THEMES_DIRECTORY))
+}
+
+fn builtin_theme(id: &str) -> Option<(&'static str, &'static str)> {
+    BUILTIN_THEMES.iter().find_map(|(theme_id, name, css)| (*theme_id == id).then_some((*name, *css)))
+}
+
+fn theme_id(name: &str) -> Result<String, String> {
+    let mut id = String::new();
+    for character in name.trim().chars() {
+        if character.is_ascii_alphanumeric() {
+            id.push(character.to_ascii_lowercase());
+        } else if character.is_whitespace() || character == '-' || character == '_' {
+            if !id.is_empty() && !id.ends_with('-') {
+                id.push('-');
+            }
+        } else {
+            return Err("Theme names may contain only letters, numbers, spaces, hyphens, and underscores".to_owned());
+        }
+    }
+    while id.ends_with('-') {
+        id.pop();
+    }
+    if id.is_empty() {
+        return Err("Theme name cannot be empty".to_owned());
+    }
+    Ok(id)
+}
+
+fn load_theme_css(id: &str) -> Result<String, String> {
+    if let Some((_, css)) = builtin_theme(id) {
+        return Ok(css.to_owned());
+    }
+    let id = theme_id(id)?;
+    let path = themes_directory()?.join(format!("{id}.css"));
+    fs::read_to_string(&path)
+        .map_err(|error| format!("Could not read theme {}: {error}", path.display()))
+}
+
+pub fn selected_theme_css() -> Result<String, String> {
+    let settings = load(&settings_directory()?)?;
+    load_theme_css(&settings.theme)
+}
+
+#[tauri::command]
+pub fn get_theme_catalog(runtime: State<'_, SettingsRuntime>) -> Result<(String, Vec<ThemeInfo>), String> {
+    let _guard = runtime.lock.lock().map_err(|error| format!("Application settings lock failed: {error}"))?;
+    let settings = load(&settings_directory()?)?;
+    let mut themes = BUILTIN_THEMES.iter().map(|(id, name, _)| ThemeInfo {
+        id: (*id).to_owned(), name: (*name).to_owned(), builtin: true,
+    }).collect::<Vec<_>>();
+    let directory = themes_directory()?;
+    {
+        match fs::read_dir(directory) {
+            Ok(entries) => for entry in entries {
+                let entry = entry.map_err(|error| format!("Could not list user themes: {error}"))?;
+                if !entry.file_type().map_err(|error| format!("Could not inspect user theme: {error}"))?.is_file()
+                    || entry.path().extension().and_then(|extension| extension.to_str()) != Some("css") {
+                    continue;
+                }
+                let path = entry.path();
+                let Some(id) = path.file_stem().and_then(|stem| stem.to_str()) else { continue };
+                if theme_id(id).ok().as_deref() != Some(id) || builtin_theme(id).is_some() {
+                    continue;
+                }
+                themes.push(ThemeInfo { id: id.to_owned(), name: id.replace('-', " "), builtin: false });
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("Could not list user themes: {error}")),
+        }
+    }
+    themes.sort_by(|left, right| left.name.to_lowercase().cmp(&right.name.to_lowercase()));
+    Ok((settings.theme, themes))
+}
+
+#[tauri::command]
+pub fn get_selected_theme(runtime: State<'_, SettingsRuntime>) -> Result<ThemeSelection, String> {
+    let _guard = runtime.lock.lock().map_err(|error| format!("Application settings lock failed: {error}"))?;
+    let settings = load(&settings_directory()?)?;
+    Ok(ThemeSelection { id: settings.theme.clone(), css: load_theme_css(&settings.theme)? })
+}
+
+#[tauri::command]
+pub fn set_theme(runtime: State<'_, SettingsRuntime>, id: String) -> Result<ThemeSelection, String> {
+    let id = theme_id(&id)?;
+    let css = load_theme_css(&id)?;
+    let _guard = runtime.lock.lock().map_err(|error| format!("Application settings lock failed: {error}"))?;
+    let directory = settings_directory()?;
+    let mut settings = load(&directory)?;
+    settings.theme = id.clone();
+    save(&directory, &settings)?;
+    Ok(ThemeSelection { id, css })
+}
+
+#[tauri::command]
+pub fn export_theme(runtime: State<'_, SettingsRuntime>, source_id: String, name: String) -> Result<ThemeInfo, String> {
+    let source_id = theme_id(&source_id)?;
+    let id = theme_id(&name)?;
+    if builtin_theme(&id).is_some() {
+        return Err("Choose a name other than a built-in theme".to_owned());
+    }
+    let _guard = runtime.lock.lock().map_err(|error| format!("Application settings lock failed: {error}"))?;
+    let css = load_theme_css(&source_id)?;
+    let directory = themes_directory()?;
+    fs::create_dir_all(&directory).map_err(|error| format!("Could not create themes directory: {error}"))?;
+    let path = directory.join(format!("{id}.css"));
+    let mut file = OpenOptions::new().write(true).create_new(true).open(&path)
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::AlreadyExists {
+                format!("Theme {id} already exists")
+            } else {
+                format!("Could not export theme {}: {error}", path.display())
+            }
+        })?;
+    if let Err(error) = file.write_all(css.as_bytes()).and_then(|()| file.sync_all()) {
+        let _ = fs::remove_file(&path);
+        return Err(format!("Could not export theme {}: {error}", path.display()));
+    }
+    Ok(ThemeInfo { id: id.clone(), name: id.replace('-', " "), builtin: false })
 }
 
 fn load(directory: &Path) -> Result<AppSettings, String> {
@@ -279,7 +443,7 @@ mod tests {
         let directory = std::env::temp_dir().join(format!("firemix-settings-{}-{nonce}", std::process::id()));
         assert_eq!(load(&directory).expect("missing settings"), AppSettings::default());
         let enabled = AppSettings {
-            compatibility_mode: true, font_size: FontSize::Large, websockets_enabled: true,
+            compatibility_mode: true, font_size: FontSize::Large, theme: "blue-aqua".to_owned(), websockets_enabled: true,
             mackie_enabled: true, mackie_device: Some("hw:0,0,0".to_owned()),
         };
         save(&directory, &enabled).expect("save settings");
@@ -294,6 +458,16 @@ mod tests {
     fn older_settings_default_font_size_to_small() {
         let settings: AppSettings = serde_json::from_str(r#"{"compatibility_mode":true}"#).expect("load older settings");
         assert_eq!(settings.font_size, FontSize::Small);
+        assert_eq!(settings.theme, "green-forest");
+    }
+
+    #[test]
+    fn theme_names_are_safe_file_stems_and_builtins_are_embedded() {
+        assert_eq!(theme_id(" My Theme ").expect("valid theme"), "my-theme");
+        assert_eq!(theme_id("one__two").expect("collapsed separators"), "one-two");
+        assert!(theme_id("../outside").is_err());
+        assert_eq!(BUILTIN_THEMES.len(), 4);
+        assert!(BUILTIN_THEMES.iter().all(|(_, _, css)| css.contains("--theme-bg")));
     }
 
     #[test]
