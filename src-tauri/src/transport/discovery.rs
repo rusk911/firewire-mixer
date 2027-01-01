@@ -12,6 +12,7 @@ use hinawa::{FwNode, FwReq};
 use serde::Serialize;
 
 const DICE_TIMEOUT_MS: u32 = 100;
+const RME_VENDOR_ID: u32 = 0x000a35;
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct DeviceInfo {
@@ -43,6 +44,7 @@ struct HardwareProfile {
 struct ConfigRomInfo {
     vendor_id: u32,
     model_id: u32,
+    fireface_model_id: Option<u32>,
     vendor_name: Option<String>,
     model_name: Option<String>,
 }
@@ -116,6 +118,21 @@ pub fn device_info_for_path(node_path: &str) -> Result<DeviceInfo, String> {
         .into_iter()
         .find(|device| device.node_path == node_path)
         .ok_or_else(|| format!("No connected FireWire device found at {node_path}"))
+}
+
+pub fn inspect_device_path(node_path: &str) -> Result<DeviceInfo, String> {
+    let path = Path::new(node_path);
+    if path.parent() != Some(Path::new("/dev")) || !is_firewire_device(path) {
+        return Err(format!("Invalid FireWire device path: {node_path}"));
+    }
+    let device = inspect_device(path);
+    if let Some(error) = &device.scan_error {
+        return Err(format!("Could not inspect {node_path}: {error}"));
+    }
+    if device.is_host_controller {
+        return Err(format!("No connected FireWire device found at {node_path}"));
+    }
+    Ok(device)
 }
 
 pub fn scan_nodes() -> Result<Vec<DeviceInfo>, String> {
@@ -227,6 +244,11 @@ fn inspect_device(path: &Path) -> DeviceInfo {
     if let Some(profile) = profile {
         device.name = profile.name.to_owned();
         device.protocol = Some(profile.protocol.to_owned());
+    } else if let Some(model) = info.fireface_model_id
+        .and_then(|id| crate::families::fireface::Model::from_ids(info.vendor_id, id)) {
+        device.name = model.name().to_owned();
+        device.protocol = Some("Fireface".to_owned());
+        device.supported = true;
     } else if let Some(name) = device.model_name.as_ref().or(device.vendor_name.as_ref()) {
         device.name = name.clone();
     }
@@ -254,6 +276,7 @@ fn parse_config_rom(rom: &[u8]) -> Option<ConfigRomInfo> {
 
     let mut vendor_id = None;
     let mut model_id = None;
+    let mut unit_entry = None;
     let mut descriptors = Vec::new();
     for (index, entry) in entries.chunks_exact(4).enumerate() {
         let key_type = entry[0] >> 6;
@@ -270,18 +293,41 @@ fn parse_config_rom(rom: &[u8]) -> Option<ConfigRomInfo> {
             if let Some(name) = read_text_descriptor(rom, entry_offset, value as usize) {
                 descriptors.push(name);
             }
+        } else if key_type == 3 && key_id == 0x11 && unit_entry.is_none() {
+            let entry_offset = header_end.checked_add(index.checked_mul(4)?)?;
+            unit_entry = Some((entry_offset, value as usize));
         }
     }
 
     let vendor_name = descriptors.first().cloned();
     let model_name = descriptors.get(1).cloned().or_else(|| vendor_name.clone());
 
+    let vendor_id = vendor_id?;
+    let fireface_model_id = (vendor_id == RME_VENDOR_ID)
+        .then(|| unit_entry.and_then(|(offset, relative)| read_unit_version(rom, offset, relative)))
+        .flatten();
+    model_id = fireface_model_id.or(model_id);
+
     Some(ConfigRomInfo {
-        vendor_id: vendor_id?,
+        vendor_id,
         model_id: model_id?,
+        fireface_model_id,
         vendor_name,
         model_name,
     })
+}
+
+fn read_unit_version(rom: &[u8], entry_offset: usize, relative_offset: usize) -> Option<u32> {
+    let offset = entry_offset.checked_add(relative_offset.checked_mul(4)?)?;
+    let header = rom.get(offset..offset.checked_add(4)?)?;
+    let count = u16::from_be_bytes([header[0], header[1]]) as usize;
+    let start = offset.checked_add(4)?;
+    let entries = rom.get(start..start.checked_add(count.checked_mul(4)?)?)?;
+    entries
+        .chunks_exact(4)
+        .find_map(|entry| (entry[0] == 0x13).then(|| {
+            u32::from_be_bytes([0, entry[1], entry[2], entry[3]])
+        }))
 }
 
 struct DiceProtocol;
@@ -355,6 +401,47 @@ fn read_text_descriptor(rom: &[u8], entry_offset: usize, relative_offset: usize)
 #[cfg(test)]
 mod tests {
     use super::{parse_config_rom, parse_guid, HARDWARE_PROFILES};
+    use crate::families::fireface::Model;
+
+    #[test]
+    fn identifies_fireface_from_unit_version_without_claiming_support() {
+        for (model, name) in [
+            (1, "RME Fireface 800"),
+            (2, "RME Fireface 400"),
+            (4, "RME Fireface UCX"),
+            (5, "RME Fireface 802"),
+        ] {
+            let mut rom = vec![0; 40];
+            rom[0] = 4;
+            rom[20..24].copy_from_slice(&[0, 2, 0, 0]);
+            rom[24..28].copy_from_slice(&[0x03, 0, 0x0a, 0x35]);
+            rom[28..32].copy_from_slice(&[0xd1, 0, 0, 1]);
+            rom[32..36].copy_from_slice(&[0, 1, 0, 0]);
+            rom[36..40].copy_from_slice(&[0x13, 0, 0, model]);
+            let info = parse_config_rom(&rom).expect("valid RME Config ROM");
+            assert_eq!(
+                info.fireface_model_id
+                    .and_then(|id| Model::from_ids(info.vendor_id, id))
+                    .map(Model::name),
+                Some(name)
+            );
+            assert!(!HARDWARE_PROFILES.iter().any(|profile| {
+                profile.vendor_id == info.vendor_id && profile.model_id == info.model_id
+            }));
+            assert!(parse_config_rom(&rom[..39]).is_none());
+        }
+    }
+
+    #[test]
+    fn rme_root_model_without_unit_version_is_not_a_fireface_match() {
+        let rom = [
+            4, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 2, 0, 0, 0x03, 0, 0x0a, 0x35, 0x17, 0, 0, 2,
+        ];
+        let info = parse_config_rom(&rom).expect("valid Config ROM");
+        assert_eq!(info.model_id, 2);
+        assert_eq!(info.fireface_model_id, None);
+    }
 
     #[test]
     fn reads_guid_from_bus_information_block() {

@@ -35,6 +35,99 @@ pub fn list_devices() -> Result<Vec<DeviceInfo>, String> {
     discovery::list_devices()
 }
 
+#[derive(serde::Serialize)]
+pub struct FirefaceInfo {
+    name: String,
+    ports: crate::families::fireface::Ports,
+    guid: String,
+}
+
+fn fireface_info(device: &DeviceInfo) -> Result<FirefaceInfo, String> {
+    if device.protocol.as_deref() != Some("Fireface") {
+        return Err(format!("{} is not an identified Fireface device", device.name));
+    }
+    let model = device.vendor_id.zip(device.model_id)
+        .and_then(|(vendor, model)| crate::families::fireface::Model::from_ids(vendor, model))
+        .ok_or_else(|| format!("No mixer profile for {}", device.name))?;
+    let guid = device.guid.clone().ok_or_else(|| format!("{} has no valid hardware GUID", device.name))?;
+    Ok(FirefaceInfo { name: device.name.clone(), ports: model.ports(), guid })
+}
+
+#[tauri::command]
+pub async fn get_fireface_info(node: String) -> Result<FirefaceInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let device = discovery::device_info_for_path(&node)?;
+        fireface_info(&device)
+    }).await.map_err(|error| format!("Fireface information task failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn get_fireface_meters(node: String, guid: String) -> Result<crate::families::fireface::MeterLevels, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let device = discovery::inspect_device_path(&node)?;
+        let info = fireface_info(&device)?;
+        if info.guid != guid {
+            return Err("The FireWire device at this path has changed".to_owned());
+        }
+        let model = device.vendor_id.zip(device.model_id)
+            .and_then(|(vendor, model)| crate::families::fireface::Model::from_ids(vendor, model))
+            .ok_or_else(|| format!("No meter profile for {}", device.name))?;
+        let transport = crate::transport::dice::DiceTransport::open(&node)?;
+        let mut req = transport.request().clone();
+        let mut fw_node = transport.node().clone();
+        model.read_meters(&mut req, &mut fw_node)
+    }).await.map_err(|error| format!("Fireface meter task failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn get_fireface_mixer(
+    sessions: State<'_, Arc<crate::families::fireface::session::Sessions>>,
+    node: String,
+    guid: String,
+) -> Result<Option<crate::families::fireface::session::SavedMixer>, String> {
+    let sessions = sessions.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || sessions.read(&node, &guid))
+        .await.map_err(|error| format!("Fireface mixer task failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn set_fireface_mixer(
+    sessions: State<'_, Arc<crate::families::fireface::session::Sessions>>,
+    node: String,
+    guid: String,
+    revision: u64,
+    gains: Vec<Vec<Option<f32>>>,
+    mixer: MixerState,
+) -> Result<(), String> {
+    let sessions = sessions.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || sessions.write(&node, &guid, revision, gains, mixer))
+        .await.map_err(|error| format!("Fireface mixer task failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn get_fireface_clock(node: String, guid: String) -> Result<crate::families::fireface::clock::ClockStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let device = discovery::inspect_device_path(&node)?;
+        let info = fireface_info(&device)?;
+        if info.guid != guid { return Err("The FireWire device at this path has changed".to_owned()); }
+        let model = device.vendor_id.zip(device.model_id)
+            .and_then(|(vendor, model)| crate::families::fireface::Model::from_ids(vendor, model))
+            .ok_or_else(|| "Unsupported Fireface model".to_owned())?;
+        let transport = crate::transport::dice::DiceTransport::open(&node)?;
+        crate::families::fireface::clock::read(model, &mut transport.request().clone(), &mut transport.node().clone(), &node)
+    }).await.map_err(|error| format!("Fireface status task failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn set_fireface_clock(
+    sessions: State<'_, Arc<crate::families::fireface::session::Sessions>>,
+    node: String, guid: String, source: String,
+) -> Result<(), String> {
+    let sessions = sessions.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || sessions.set_clock(&node, &guid, source))
+        .await.map_err(|error| format!("Fireface clock task failed: {error}"))?
+}
+
 #[tauri::command]
 pub fn get_debug_log() -> String {
     crate::debug_log::contents()
@@ -398,4 +491,27 @@ pub fn stage_mixer_configuration(
 #[tauri::command]
 pub fn discard_mixer_configuration(sessions: State<'_, Arc<MixerSessions>>, node: String, revision: u64) -> Result<(), String> {
     sessions.discard(&node, revision)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fireface_info_uses_identified_model_and_rejects_other_devices() {
+        let mut device = DeviceInfo {
+            node_path: "/dev/fw1".to_owned(), guid: Some("0123456789abcdef".to_owned()), family: None,
+            vendor_id: Some(0x000a35), model_id: Some(2), vendor_name: None, model_name: None,
+            nickname: None, name: "RME Fireface 400".to_owned(), protocol: Some("Fireface".to_owned()),
+            supported: false, monitor_available: false, is_host_controller: false, scan_error: None,
+        };
+        let info = fireface_info(&device).expect("known model");
+        assert_eq!(info.ports.sources.len(), 36);
+        assert_eq!(info.ports.destinations.len(), 18);
+        device.model_id = Some(3);
+        assert!(fireface_info(&device).is_err());
+        device.model_id = Some(2);
+        device.protocol = Some("DICE".to_owned());
+        assert!(fireface_info(&device).is_err());
+    }
 }
