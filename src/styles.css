@@ -821,6 +821,10 @@ textarea,
 .device-settings .device-settings-error { color: var(--danger); }
 .settings-subtabs { margin: 0 -24px; padding-inline: 24px; }
 .settings-section { padding-top: 18px; }
+.reverb-settings { padding: 18px; }
+.reverb-parameter { display: flex; align-items: end; gap: 8px; margin-top: 12px; }
+.reverb-parameter label { display: grid; gap: 4px; }
+.reverb-parameter input { width: 90px; }
 .device-details { display: grid; max-width: 620px; gap: 8px; margin: 0; }
 .device-details div { display: grid; grid-template-columns: minmax(100px, 0.35fr) minmax(0, 1fr); gap: 12px; }
 .device-details dt { color: var(--muted); }

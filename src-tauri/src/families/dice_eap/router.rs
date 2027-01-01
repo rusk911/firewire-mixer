@@ -1,3 +1,4 @@
+use firewire_dice_protocols::avid::Mbox3Protocol;
 use firewire_dice_protocols::focusrite::spro14::SPro14Protocol;
 use firewire_dice_protocols::focusrite::spro26::SPro26Protocol;
 use firewire_dice_protocols::focusrite::spro40::SPro40Protocol;
@@ -98,6 +99,7 @@ pub fn get_router_routes(node_path: &str) -> Result<RouterRoutesSnapshot, String
 	let protocol = device_protocol(&device)?;
 	let transport = DiceTransport::open(node_path)?;
 	match protocol {
+		crate::families::dice_eap::matrix::ProtocolKind::Mbox3 => read_router_routes_for::<Mbox3Protocol>(&device, &transport),
 		crate::families::dice_eap::matrix::ProtocolKind::SaffirePro14 => read_router_routes_for::<SPro14Protocol>(&device, &transport),
 		crate::families::dice_eap::matrix::ProtocolKind::SaffirePro26 => read_router_routes_for::<SPro26Protocol>(&device, &transport),
 		crate::families::dice_eap::matrix::ProtocolKind::SaffirePro40 => read_router_routes_for::<SPro40Protocol>(&device, &transport),
@@ -139,18 +141,32 @@ pub fn raw_routes(node_path: &str) -> Result<Vec<SavedRoute>, String> {
 
 pub fn preset_routes(node_path: &str, preset: &str) -> Result<Vec<SavedRoute>, String> {
 	let snapshot = read_router_snapshot(node_path)?;
-	build_preset_routes(&snapshot.available.0, &snapshot.available.1, preset)
+	let device = discovery::device_info_for_path(node_path)?;
+	let (effect_sources, effect_destinations) = if matches!(device_protocol(&device)?, crate::families::dice_eap::matrix::ProtocolKind::Mbox3) {
+		reverb_ports::<Mbox3Protocol>()
+	} else {
+		(Vec::new(), Vec::new())
+	};
+	build_preset_routes(&snapshot.available.0, &snapshot.available.1, preset, &effect_sources, &effect_destinations)
 }
 
-fn build_preset_routes(sources: &[SrcBlk], destinations: &[DstBlk], preset: &str) -> Result<Vec<SavedRoute>, String> {
+fn reverb_ports<P: Tcd22xxSpecification>() -> (Vec<SrcBlk>, Vec<DstBlk>) {
+	let sources = P::INPUTS.iter().filter(|port| port.label == Some("Reverb"))
+		.flat_map(|port| (port.offset..port.offset + port.count).map(|ch| SrcBlk { id: port.id, ch })).collect();
+	let destinations = P::OUTPUTS.iter().filter(|port| port.label == Some("Reverb"))
+		.flat_map(|port| (port.offset..port.offset + port.count).map(|ch| DstBlk { id: port.id, ch })).collect();
+	(sources, destinations)
+}
+
+fn build_preset_routes(sources: &[SrcBlk], destinations: &[DstBlk], preset: &str, effect_sources: &[SrcBlk], effect_destinations: &[DstBlk]) -> Result<Vec<SavedRoute>, String> {
 	let mut routes = destinations.iter().map(|destination| RouterEntry {
 		src: SrcBlk { id: SrcBlkId::Mute, ch: 0 },
 		dst: *destination,
 		..Default::default()
 	}).collect::<Vec<_>>();
 
-	let source_group = |ids: &[SrcBlkId]| sources.iter().copied().filter(|source| ids.contains(&source.id)).collect::<Vec<_>>();
-	let destination_group = |ids: &[DstBlkId]| destinations.iter().copied().filter(|destination| ids.contains(&destination.id)).collect::<Vec<_>>();
+	let source_group = |ids: &[SrcBlkId]| sources.iter().copied().filter(|source| ids.contains(&source.id) && !effect_sources.contains(source)).collect::<Vec<_>>();
+	let destination_group = |ids: &[DstBlkId]| destinations.iter().copied().filter(|destination| ids.contains(&destination.id) && !effect_destinations.contains(destination)).collect::<Vec<_>>();
 	let mut connect_groups = |source_ports: &[SrcBlk], destination_ports: &[DstBlk]| {
 		for (source, destination) in source_ports.iter().zip(destination_ports) {
 			if let Some(route) = routes.iter_mut().find(|route| route.dst == *destination) {
@@ -201,6 +217,7 @@ pub fn validate_restorable_routes(node_path: &str, routes: &[SavedRoute], sample
 	let snapshot = read_router_snapshot_with_transport(node_path, &device, protocol, &transport)?;
 	let rate_mode = sample_rate.map(RateMode::from_sampling_transfer_frequency).unwrap_or(snapshot.rate_mode);
 	match protocol {
+		crate::families::dice_eap::matrix::ProtocolKind::Mbox3 => validate_routes_for::<Mbox3Protocol>(&transport, &snapshot, routes, rate_mode),
 		crate::families::dice_eap::matrix::ProtocolKind::SaffirePro14 => validate_routes_for::<SPro14Protocol>(&transport, &snapshot, routes, rate_mode),
 		crate::families::dice_eap::matrix::ProtocolKind::SaffirePro26 => validate_routes_for::<SPro26Protocol>(&transport, &snapshot, routes, rate_mode),
 		crate::families::dice_eap::matrix::ProtocolKind::SaffirePro40 => validate_routes_for::<SPro40Protocol>(&transport, &snapshot, routes, rate_mode),
@@ -248,6 +265,7 @@ pub fn restore_routes(node_path: &str, routes: &[SavedRoute], sample_rate: Optio
 	}
 	let params = RouterParams(routes.iter().map(load_route).collect());
 	match protocol {
+		crate::families::dice_eap::matrix::ProtocolKind::Mbox3 => restore_router_for::<Mbox3Protocol>(&transport, &snapshot, &params),
 		crate::families::dice_eap::matrix::ProtocolKind::SaffirePro14 => restore_router_for::<SPro14Protocol>(&transport, &snapshot, &params),
 		crate::families::dice_eap::matrix::ProtocolKind::SaffirePro26 => restore_router_for::<SPro26Protocol>(&transport, &snapshot, &params),
 		crate::families::dice_eap::matrix::ProtocolKind::SaffirePro40 => restore_router_for::<SPro40Protocol>(&transport, &snapshot, &params),
@@ -393,6 +411,9 @@ fn read_router_snapshot_with_transport(
 	transport: &DiceTransport,
 ) -> Result<RouterSnapshot, String> {
 	match protocol {
+		crate::families::dice_eap::matrix::ProtocolKind::Mbox3 => {
+			read_router_snapshot_for::<Mbox3Protocol>(node_path, device, transport)
+		}
 		crate::families::dice_eap::matrix::ProtocolKind::SaffirePro14 => {
 			read_router_snapshot_for::<SPro14Protocol>(node_path, device, transport)
 		}
@@ -582,6 +603,9 @@ fn update_router(
 	current: &RouterParams,
 ) -> Result<(), String> {
 	match protocol {
+		crate::families::dice_eap::matrix::ProtocolKind::Mbox3 => {
+			update_router_for::<Mbox3Protocol>(transport, sections, caps, rate_mode, available, current)
+		}
 		crate::families::dice_eap::matrix::ProtocolKind::SaffirePro14 => {
 			update_router_for::<SPro14Protocol>(transport, sections, caps, rate_mode, available, current)
 		}
@@ -880,29 +904,49 @@ mod tests {
 			DstBlk { id: DstBlkId::MixerTx0, ch: 0 }, DstBlk { id: DstBlkId::MixerTx0, ch: 1 },
 		];
 
-		let full_reset = build_preset_routes(&sources, &destinations, "Full reset").expect("full reset routes");
+		let full_reset = build_preset_routes(&sources, &destinations, "Full reset", &[], &[]).expect("full reset routes");
 		assert_eq!(full_reset.len(), destinations.len());
 		assert!(full_reset.iter().all(|route| route.source.block == SavedSourceBlock::Mute));
 
-		let ad_da = build_preset_routes(&sources, &destinations, "AD/DA").expect("AD/DA routes");
+		let ad_da = build_preset_routes(&sources, &destinations, "AD/DA", &[], &[]).expect("AD/DA routes");
 		assert_eq!(ad_da[6].source.block, SavedSourceBlock::Ins0);
 		assert_eq!(ad_da[2].source.block, SavedSourceBlock::Avs0);
 		assert_eq!(ad_da[4].source.block, SavedSourceBlock::Avs0);
 		assert_eq!(ad_da[0].source.block, SavedSourceBlock::Avs0);
 		assert_eq!(ad_da[8].source.block, SavedSourceBlock::Mute);
 
-		let monitoring = build_preset_routes(&sources, &destinations, "Monitoring").expect("monitoring routes");
+		let monitoring = build_preset_routes(&sources, &destinations, "Monitoring", &[], &[]).expect("monitoring routes");
 		assert_eq!(monitoring[8].source.block, SavedSourceBlock::Ins0);
 		assert_eq!(monitoring[0].source.block, SavedSourceBlock::Mixer);
 		assert_eq!(monitoring[2].source.block, SavedSourceBlock::Mixer);
 		assert_eq!(monitoring[4].source.block, SavedSourceBlock::Mixer);
 
-		let tracking = build_preset_routes(&sources, &destinations, "Tracking").expect("tracking routes");
+		let tracking = build_preset_routes(&sources, &destinations, "Tracking", &[], &[]).expect("tracking routes");
 		assert_eq!(tracking[6].source.block, SavedSourceBlock::Ins0);
 		assert_eq!(tracking[4].source.block, SavedSourceBlock::Ins0);
 		assert_eq!(tracking[0].source.block, SavedSourceBlock::Avs0);
 		assert_eq!(tracking[2].source.block, SavedSourceBlock::Mute);
-		assert!(build_preset_routes(&sources, &destinations, "Unknown").is_err());
+		assert!(build_preset_routes(&sources, &destinations, "Unknown", &[], &[]).is_err());
+	}
+
+	#[test]
+	fn mbox_presets_do_not_route_through_reverb() {
+		let (effect_sources, effect_destinations) = reverb_ports::<Mbox3Protocol>();
+		assert_eq!(effect_sources.len(), 2);
+		assert_eq!(effect_destinations.len(), 2);
+		let (mut sources, mut destinations) = Mbox3Protocol::compute_avail_real_blk_pair(RateMode::Low);
+		sources.extend((0..16).map(|ch| SrcBlk { id: SrcBlkId::Mixer, ch }));
+		destinations.extend((0..16).map(|ch| DstBlk { id: DstBlkId::MixerTx0, ch }));
+		for preset in ["Full reset", "AD/DA", "Monitoring", "Tracking"] {
+			let routes = build_preset_routes(&sources, &destinations, preset, &effect_sources, &effect_destinations).unwrap();
+			for route in routes {
+				let entry = load_route(&route);
+				assert!(!effect_sources.contains(&entry.src));
+				if effect_destinations.contains(&entry.dst) {
+					assert_eq!(entry.src.id, SrcBlkId::Mute);
+				}
+			}
+		}
 	}
 
 	#[test]

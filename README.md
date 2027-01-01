@@ -10,6 +10,15 @@ Mixer for firewire audio interfaces
 Fireface 400, 800, UCX, and 802 support is experimental and has not been tested
 with hardware. The FireWire UFX is not supported by the upstream protocol crate.
 
+Avid Mbox 3 Pro support is experimental and has not been tested with hardware.
+Its DICE mixer, matrix and router use the upstream device specification. The
+Reverb tab controls the effect type, return level, duration and feedback on the
+device's 0–255 scale. Use the Router tab to connect the reverb inputs and outputs;
+reverb changes are written directly to the device and are not included in
+FireMix presets or snapshots.
+Built-in routing presets leave reverb disconnected. Check routing and lower
+monitor volume before testing to avoid feedback.
+
 Opening a Fireface mixer clears its write-only matrix, sets hardware outputs to
 0 dB, and restores the last FireMix mixer state if one exists. On first use the
 matrix is silent. Lower monitor volume before testing: restoring a saved mix

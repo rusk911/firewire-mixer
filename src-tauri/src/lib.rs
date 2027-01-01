@@ -33,6 +33,8 @@ pub fn register_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri
         commands::set_dice_sample_rate,
         commands::get_monitor_state,
         commands::set_monitor_control,
+        commands::get_reverb_state,
+        commands::set_reverb_control,
         commands::save_monitor_configuration,
         commands::get_matrix_state,
         commands::set_matrix_cell,

@@ -3,6 +3,7 @@ pub mod mixer;
 pub mod monitor;
 pub mod pfire;
 pub mod router;
+pub mod reverb;
 pub mod saffire;
 pub mod vendors;
 

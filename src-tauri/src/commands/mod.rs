@@ -171,6 +171,18 @@ pub async fn set_monitor_control(sessions: State<'_, Arc<MonitorSessions>>, node
 }
 
 #[tauri::command]
+pub async fn get_reverb_state(node: String, guid: String) -> Result<dice_eap::reverb::ReverbState, String> {
+    tauri::async_runtime::spawn_blocking(move || dice_eap::reverb::access(&node, &guid, None))
+        .await.map_err(|error| format!("Reverb read task failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn set_reverb_control(node: String, guid: String, command: dice_eap::reverb::ReverbCommand) -> Result<dice_eap::reverb::ReverbState, String> {
+    tauri::async_runtime::spawn_blocking(move || dice_eap::reverb::access(&node, &guid, Some(command)))
+        .await.map_err(|error| format!("Reverb update task failed: {error}"))?
+}
+
+#[tauri::command]
 pub async fn save_monitor_configuration(
     sessions: State<'_, Arc<MonitorSessions>>, mixer: State<'_, Arc<MixerSessions>>,
     store: State<'_, Arc<MatrixStore>>, status: State<'_, Arc<RestoreStatus>>, node: String,
@@ -503,7 +515,7 @@ mod tests {
             node_path: "/dev/fw1".to_owned(), guid: Some("0123456789abcdef".to_owned()), family: None,
             vendor_id: Some(0x000a35), model_id: Some(2), vendor_name: None, model_name: None,
             nickname: None, name: "RME Fireface 400".to_owned(), protocol: Some("Fireface".to_owned()),
-            supported: false, monitor_available: false, is_host_controller: false, scan_error: None,
+            supported: false, monitor_available: false, reverb_available: false, is_host_controller: false, scan_error: None,
         };
         let info = fireface_info(&device).expect("known model");
         assert_eq!(info.ports.sources.len(), 36);
