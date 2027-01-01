@@ -15,6 +15,49 @@ export function mixerBusTabs(buses: MixerBus[]): { index: number; label: string 
   });
 }
 
+export function copySourceBusTabs(
+  mixer: MixerState,
+  row: number,
+  router: RouterState | null,
+  hideUnused: boolean,
+): { index: number; label: string }[] {
+  const destination = mixer.buses[row];
+  if (!destination) return [];
+  return mixerBusTabs(mixer.buses).filter((tab) =>
+    tab.index !== row
+    && mixer.buses[tab.index].stereo === destination.stereo
+    && (!hideUnused || !router || mixerBusHasDestination(router, mixer, tab.index)),
+  );
+}
+
+export function copyBusChannels(mixer: MixerState, sourceRow: number, destinationRow: number): MixerState {
+  const source = mixer.buses[sourceRow];
+  const destination = mixer.buses[destinationRow];
+  const roots = new Set(mixerBusTabs(mixer.buses).map((tab) => tab.index));
+  if (!source || !destination || sourceRow === destinationRow
+    || !roots.has(sourceRow) || !roots.has(destinationRow)
+    || source.stereo !== destination.stereo || source.channels.length !== destination.channels.length) {
+    throw new Error("Cannot copy between these mixer buses");
+  }
+  const next = structuredClone(mixer);
+  next.buses[destinationRow].channels = destination.channels.map((channel, col) => {
+    const copied = source.channels[col];
+    return {
+      ...channel,
+      label: copied.label,
+      label_color: copied.label_color,
+      stereo: copied.stereo,
+      fader_db: copied.fader_db,
+      pan: copied.pan,
+      muted: copied.muted,
+      solo: copied.solo,
+      compensation_db: copied.compensation_db,
+      matrix_overrides: [...copied.matrix_overrides],
+    };
+  });
+  return next;
+}
+
 export function mixerHasRouting(router: RouterState): boolean {
   const outputIds = new Set(router.matrix_output_port_ids);
   return router.matrix_input_port_ids.some((inputId) =>

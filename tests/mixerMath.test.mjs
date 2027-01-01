@@ -4,6 +4,8 @@ import {
   busDestinationRouteUpdates,
   busDestinationSelection,
   channelPeak,
+  copyBusChannels,
+  copySourceBusTabs,
   createMixerState,
   editMatrixGain,
   masterPeaks,
@@ -35,6 +37,64 @@ test("mixer bus choices include named, mono and stereo buses but not stereo part
     { index: 3, label: "Mix Out 4/5" },
   ]);
   assert.deepEqual(mixerBusTabs([]), []);
+});
+
+test("copy choices contain only other visible buses with matching stereo mode", () => {
+  const mixer = createMixerState(matrix(7, 1));
+  mixer.buses[0].stereo = true;
+  mixer.buses[2].stereo = true;
+  mixer.buses[4].label = "Phones";
+  const router = {
+    matrix_output_port_ids: ["a", "b", "c", "d", "e", "f", "g"],
+    destinations: [{ source_id: "d" }, { source_id: "e" }],
+  };
+  assert.deepEqual(copySourceBusTabs(mixer, 0, router, false), [{ index: 2, label: "Mix Out 3/4" }]);
+  assert.deepEqual(copySourceBusTabs(mixer, 0, router, true), [{ index: 2, label: "Mix Out 3/4" }]);
+  assert.deepEqual(copySourceBusTabs(mixer, 5, router, true), [{ index: 4, label: "Phones" }]);
+  assert.deepEqual(copySourceBusTabs(mixer, 4, router, true), []);
+  assert.deepEqual(copySourceBusTabs(mixer, 5, null, true), [
+    { index: 4, label: "Phones" }, { index: 6, label: "Mix Out 7" },
+  ]);
+});
+
+test("mono bus copy projects channel settings with the destination master", () => {
+  const mixer = createMixerState(matrix(2, 2));
+  Object.assign(mixer.buses[0].channels[0], { fader_db: -6, label: "Vocal", muted: false });
+  Object.assign(mixer.buses[0].channels[1], { fader_db: -9, muted: true });
+  mixer.buses[1].master_db = -3;
+  const copied = copyBusChannels(mixer, 0, 1);
+  assert.equal(copied.buses[1].channels[0].label, "Vocal");
+  assert.deepEqual(projectBus(copied, 1).map((cell) => cell.db), [-9, null]);
+});
+
+test("copy replaces channel layout and effective gains but preserves destination master and PFM", () => {
+  const mixer = createMixerState(matrix(4, 3));
+  mixer.buses[0].stereo = true;
+  mixer.buses[2].stereo = true;
+  mixer.buses[2].master_db = -3;
+  mixer.buses[2].label = "Destination";
+  Object.assign(mixer.buses[0].channels[0], {
+    stereo: true, label: "Guitar", label_color: "red", fader_db: -6, pan: 0.5,
+    muted: false, solo: true, pfm: true, compensation_db: 2, matrix_overrides: [-9, -12],
+  });
+  Object.assign(mixer.buses[0].channels[1], { label: "Hidden partner", stereo: false });
+  Object.assign(mixer.buses[0].channels[2], { muted: true, fader_db: null, pan: -1 });
+  mixer.buses[2].channels[0].pfm = false;
+  mixer.buses[2].channels[1].stereo = true;
+
+  const copied = copyBusChannels(mixer, 0, 2);
+  assert.equal(copied.buses[2].master_db, -3);
+  assert.equal(copied.buses[2].label, "Destination");
+  assert.deepEqual(copied.buses[2].channels, mixer.buses[0].channels.map((channel) => ({ ...channel, pfm: false })));
+  assert.notEqual(copied.buses[2].channels[0].matrix_overrides, mixer.buses[0].channels[0].matrix_overrides);
+  assert.equal(mixer.buses[2].channels[1].stereo, true);
+  assert.deepEqual(projectBus(copied, 2).map((cell) => cell.db), [-12, null, null, -15, null, null]);
+  copied.buses[2].master_db = null;
+  assert.ok(projectBus(copied, 2).every((cell) => cell.db === null));
+  assert.throws(() => copyBusChannels(mixer, 0, 1), /Cannot copy/);
+  assert.throws(() => copyBusChannels(mixer, 0, 0), /Cannot copy/);
+  mixer.buses[2].stereo = false;
+  assert.throws(() => copyBusChannels(mixer, 0, 2), /Cannot copy/);
 });
 
 test("mixer routing visibility recognizes connected stereo sides and assigned bus destinations", () => {
