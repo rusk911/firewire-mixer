@@ -7,11 +7,14 @@ type SettingsState = {
   compatibility_mode: boolean;
   restart_required: boolean;
   font_size: "small" | "medium" | "large";
+  theme: string;
   websockets_enabled: boolean;
   mackie_enabled: boolean;
   mackie_device: string | null;
 };
 
+type ThemeInfo = { id: string; name: string; builtin: boolean };
+type ThemeSelection = { id: string; css: string };
 type SurfaceDevice = { id: string; name: string };
 type IntegrationStatus = "unavailable" | "add" | "fix" | "integrated";
 
@@ -31,6 +34,9 @@ export default function SettingsWindow() {
   const [surfaceDevices, setSurfaceDevices] = useState<SurfaceDevice[]>([]);
   const [integration, setIntegration] = useState<IntegrationStatus>("unavailable");
   const [launchOnStartup, setLaunchOnStartup] = useState<boolean | null>(null);
+  const [themes, setThemes] = useState<ThemeInfo[]>([]);
+  const [themeName, setThemeName] = useState("");
+  const [themeStatus, setThemeStatus] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -41,6 +47,15 @@ export default function SettingsWindow() {
     invoke<boolean | null>("get_launch_on_startup").then(
       (enabled) => { if (active) setLaunchOnStartup(enabled); },
       (reason) => { if (active) setError(`Launch on startup: ${String(reason)}`); },
+    );
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    invoke<[string, ThemeInfo[]]>("get_theme_catalog").then(
+      ([, catalog]) => { if (active) setThemes(catalog); },
+      (reason) => { if (active) setError(`Themes: ${String(reason)}`); },
     );
     return () => { active = false; };
   }, []);
@@ -155,6 +170,41 @@ export default function SettingsWindow() {
     }
   }
 
+  async function setTheme(id: string) {
+    setSaving(true);
+    setError("");
+    setThemeStatus("");
+    try {
+      const selected = await invoke<ThemeSelection>("set_theme", { id });
+      setSettings((current) => current ? { ...current, theme: selected.id } : current);
+      await emit("app-theme-changed", { css: selected.css });
+    } catch (reason) {
+      setError(`Theme: ${String(reason)}`);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function exportTheme() {
+    setSaving(true);
+    setError("");
+    setThemeStatus("");
+    try {
+      const theme = await invoke<ThemeInfo>("export_theme", {
+        sourceId: settings?.theme ?? "green-forest",
+        name: themeName,
+      });
+      setThemes((current) => [...current.filter((entry) => entry.id !== theme.id), theme]
+        .sort((left, right) => left.name.localeCompare(right.name)));
+      setThemeName("");
+      setThemeStatus(`Exported ${theme.name} as ${theme.id}.css in the FireMix themes folder`);
+    } catch (reason) {
+      setError(`Theme export: ${String(reason)}`);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <div className="settings-window">
       <header className="settings-window-header">
@@ -250,6 +300,29 @@ export default function SettingsWindow() {
           </section>
         ) : tab === "Appearance" ? (
           <section aria-label="Appearance settings">
+            <label className="settings-select">
+              <span>Theme</span>
+              <select value={settings?.theme ?? "green-forest"} disabled={!settings || saving}
+                onChange={(event) => void setTheme(event.currentTarget.value)}>
+                {themes.map((theme) => <option key={theme.id} value={theme.id}>{theme.name}</option>)}
+              </select>
+            </label>
+            <p>
+              <button type="button" className="settings-action" disabled={!settings || saving}
+                onClick={() => settings && void setTheme(settings.theme)}>Reload theme CSS</button>
+            </p>
+            <p>Theme changes apply to all FireMix windows. Remote mixers update after refresh.</p>
+            <div className="theme-export">
+              <label className="settings-select">
+                <span>Export selected theme as CSS</span>
+                <input value={themeName} disabled={!settings || saving}
+                  onChange={(event) => setThemeName(event.currentTarget.value)}
+                  placeholder="My theme" />
+              </label>
+              <button type="button" className="settings-action" disabled={!settings || saving || !themeName.trim()}
+                onClick={() => void exportTheme()}>Export</button>
+            </div>
+            {themeStatus && <p role="status">{themeStatus}</p>}
             <label className="settings-select">
               <span>Interface font size</span>
               <select value={settings?.font_size ?? "small"} disabled={!settings || saving}
