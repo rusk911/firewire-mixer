@@ -786,6 +786,13 @@ textarea,
 .fireface-clock { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .fireface-clock label { display: flex; align-items: center; gap: 6px; }
 .fireface-notice { padding: 4px 12px; font-size: 0.85em; }
+.motu-workspace { grid-template-rows: 52px auto 34px minmax(0, 1fr); }
+.motu-pan-mixed { position: absolute; right: 0; top: 0; color: #ffe0bd; font-weight: bold; pointer-events: none; }
+.motu-workspace .strip-actions button[aria-pressed="mixed"] { border-color: #e4a95c; background: #654330; color: #fff2cc; }
+.motu-matrix { border-collapse: collapse; font-size: 0.75em; }
+.motu-matrix th, .motu-matrix td { padding: 6px; border: 1px solid var(--theme-line); white-space: nowrap; text-align: center; }
+.motu-matrix-cell { width: 62px; background: var(--theme-input); color: var(--theme-text); border: 1px solid var(--theme-control-border); }
+.motu-matrix-error { display: block; color: var(--danger); font-size: 0.8em; }
 .strip-value { color: var(--theme-text, #d9e3dc); font-family: "IBM Plex Mono", monospace; font-size: calc(9px * var(--font-scale, 1)); text-align: center; }
 .monitor-tab { display: flex; position: relative; width: 100%; height: 100%; min-height: 0; overflow: hidden; }
 .monitor-pairs { display: flex; flex: 1; min-width: 0; overflow-x: auto; }

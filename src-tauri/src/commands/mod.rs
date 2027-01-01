@@ -35,6 +35,28 @@ pub fn list_devices() -> Result<Vec<DeviceInfo>, String> {
     discovery::list_devices()
 }
 
+#[tauri::command]
+pub async fn get_motu_mixer(
+    sessions: State<'_, Arc<crate::families::motu::Sessions>>,
+    node: String,
+) -> Result<crate::families::motu::MixerState, String> {
+    let sessions = sessions.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || sessions.access(&node, None, None))
+        .await.map_err(|error| format!("MOTU mixer task failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn set_motu_mixer(
+    sessions: State<'_, Arc<crate::families::motu::Sessions>>,
+    node: String,
+    guid: String,
+    command: crate::families::motu::MixerCommand,
+) -> Result<crate::families::motu::MixerState, String> {
+    let sessions = sessions.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || sessions.access(&node, Some(&guid), Some(command)))
+        .await.map_err(|error| format!("MOTU mixer task failed: {error}"))?
+}
+
 #[derive(serde::Serialize)]
 pub struct FirefaceInfo {
     name: String,

@@ -1,5 +1,9 @@
 # Supported & Test Hardware Profiles
 
+For current implementation and hardware testing status, see
+[Device support](DEVICES.md). This document is a technical profile reference;
+an upstream protocol module does not necessarily mean FireMix implements its controls.
+
 All devices are identified via IEEE 1212 Config ROM (`vendor_id`, `model_id`) read from `/dev/fw*` via `hinawa::FwNode`.
 
 ## Group 1: TCAT DICE EAP (`firewire-dice-protocols`)
@@ -30,8 +34,8 @@ Uses AV/C FCP (Function Control Protocol) transactions via `hinawa::FwFcp` inste
 
 5. **Focusrite Saffire PRO 26 I/O** (Older silver/blue rack unit)
    - Vendor ID: `0x00130e` | Model ID: `0x000003`
-   - Protocol module: `firewire_bebob_protocols::focusrite::saffirepro26io`
-   - Features: BridgeCo Extended Audio Subunit mixer matrix + Focusrite AV/C vendor commands (+48V phantom power, clock source, front-panel knob modes).
+   - Upstream protocol module: `firewire_bebob_protocols::focusrite::saffirepro26io`
+   - FireMix recognizes this model but currently provides only a placeholder workspace, without device controls.
 
 6. **M-Audio ProjectMix I/O**
    - Vendor ID: `0x000d6c` | Model ID: `0x010091`

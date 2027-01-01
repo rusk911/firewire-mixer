@@ -279,7 +279,7 @@
       fader.addEventListener("pointerup", (event) => {
         if (pointer?.id !== event.pointerId || !pointer.touch || pointer.direction) return;
         if (pointer.secondTap) {
-          setFaderValue(0);
+          setFaderValue(Number(fader.max));
           return;
         }
         const x = event.clientX;
