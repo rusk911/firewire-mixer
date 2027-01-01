@@ -146,7 +146,8 @@ export function SettingsTab({
     return () => { disposed = true; clearInterval(timer); };
   }, [section, websocketsEnabled, remoteEnabled, device.guid, bus?.index, hideUnused]);
 
-  const remoteUrl = remoteEnabled && remoteLink?.bus === bus?.index ? remoteLink.url : null;
+  // With no visible bus, `remoteLink?.bus === bus?.index` would match two undefined values.
+  const remoteUrl = remoteEnabled && remoteLink && remoteLink.bus === bus?.index ? remoteLink.url : null;
 
   async function savePfireSettings(settings: ProFire2626Settings) {
     if (pfireSaving) return;

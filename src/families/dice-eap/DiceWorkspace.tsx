@@ -53,6 +53,7 @@ export function DiceWorkspace({
   const remoteEnabled = useRemoteBuses(device, setError, hideUnusedLoaded ? hideUnused : null);
   const [meterError, setMeterError] = useState("");
   const [meterListenerNode, setMeterListenerNode] = useState<string | null>(null);
+  const [meterGeneration, setMeterGeneration] = useState(0);
   const meterCommands = useRef<Promise<void>>(Promise.resolve());
   const windowPreferencesInitialized = useRef<string | null>(null);
   const activeTabRef = useRef(activeTab);
@@ -309,7 +310,7 @@ export function DiceWorkspace({
           setError(reason instanceof Error ? reason.message : String(reason));
         });
     };
-  }, [metersActive, meterListenerNode, node]);
+  }, [metersActive, meterListenerNode, node, meterGeneration]);
 
   async function safelyUpdate<T>(operation: ((value: T) => Promise<unknown>) | undefined, value: T) {
     if (!operation || value === undefined) return;
@@ -394,6 +395,8 @@ export function DiceWorkspace({
     } catch (reason) {
       setPresetError(reason instanceof Error ? reason.message : String(reason));
     } finally {
+      // Restoring a preset invalidates the matrix cache and stops its poller, even on failure.
+      setMeterGeneration((generation) => generation + 1);
       setPresetLoading(false);
     }
   }
