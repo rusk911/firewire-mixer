@@ -167,6 +167,12 @@ remain read-only until communication is restored. If a
 saved value differs while streaming is active, stop streaming manually and restart
 FireMix to retry the restore; PipeWire is not stopped automatically.
 
+In the Mixer tab, **Copy from…** below the master fader copies input channel
+stereo links, labels and colors, pan/balance, faders, mute, and solo from another
+visible bus with the same mono/stereo mode. Hidden inputs are copied too. The
+destination master level and routing are unchanged; copying can change the audio
+mix immediately.
+
 The **Settings → Preset** section provides built-in routing/mixer presets and
 user presets stored as `<device_guid>-<sample_rate>-<name>.json` beside the device
 configuration. Loading a preset applies it to the device while continuing to use

@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useSyncExternalStore } from "react";
 import type { BusStripProjection, DestinationPeak, MatrixState, MixerBus, MixerChannel, MixerState, RouterRoutesSnapshot, RouterState } from "../../types";
-import { createMixerState, editMatrixGain, projectBus, type MatrixChange } from "./mixerMath";
+import { copyBusChannels, createMixerState, editMatrixGain, projectBus, type MatrixChange } from "./mixerMath";
 
 export interface MatrixSnapshot {
   matrix: MatrixState | null;
@@ -337,6 +337,16 @@ export const matrixStore = {
       channel.matrix_overrides = [null, null];
     }
     const changes = writeMatrix && next.buses[row].master_db !== null ? projectBus(next, row) : [];
+    const effective = changes.filter((change) => matrix.gains[change.row]?.[change.col] !== change.db);
+    publish({ ...snapshot, mixer: next, matrix: applyChanges(matrix, effective) });
+    queueChanges(effective);
+  },
+
+  copyBusChannels(sourceRow: number, destinationRow: number): void {
+    const { mixer, matrix, mixerLoaded } = snapshot;
+    if (!mixer || !matrix || !mixerLoaded) throw new Error("Mixer configuration is not ready");
+    const next = copyBusChannels(mixer, sourceRow, destinationRow);
+    const changes = projectBus(next, destinationRow);
     const effective = changes.filter((change) => matrix.gains[change.row]?.[change.col] !== change.db);
     publish({ ...snapshot, mixer: next, matrix: applyChanges(matrix, effective) });
     queueChanges(effective);

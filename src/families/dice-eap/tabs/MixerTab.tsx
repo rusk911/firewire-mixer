@@ -8,6 +8,7 @@ import {
   busDestinationRouteUpdates,
   busDestinationSelection,
   channelPeak,
+  copySourceBusTabs,
   masterPeaks,
   mixerBusHasDestination,
   mixerBusTabs,
@@ -384,6 +385,33 @@ function DestinationSelector({ node, router, row, stereo, label, onError }: {
   );
 }
 
+function CopyBusControl({ choices, row, onError }: {
+  choices: { index: number; label: string }[]; row: number; onError: (message: string) => void;
+}) {
+  const [choosing, setChoosing] = useState(false);
+  if (!choosing) {
+    return <div className="strip-actions"><button type="button" disabled={choices.length === 0}
+      title={choices.length ? "Copy input channel settings from another bus" : "No matching visible buses"}
+      onClick={() => setChoosing(true)}>Copy from…</button></div>;
+  }
+  return <select className="strip-source" aria-label="Copy from bus" autoFocus defaultValue=""
+    onBlur={() => setChoosing(false)}
+    onChange={(event) => {
+      const value = event.currentTarget.value;
+      if (!value) return;
+      try {
+        matrixStore.copyBusChannels(Number(value), row);
+        onError("");
+      } catch (reason) {
+        onError(reason instanceof Error ? reason.message : String(reason));
+      }
+      setChoosing(false);
+    }}>
+    <option value="" disabled>Copy from…</option>
+    {choices.map((choice) => <option key={choice.index} value={choice.index}>{choice.label}</option>)}
+  </select>;
+}
+
 export function MixerTab({ active, device, node, hideUnused = false }: {
   active: boolean; device: DeviceInfo; node: string; hideUnused?: boolean;
 }) {
@@ -564,7 +592,7 @@ export function MixerTab({ active, device, node, hideUnused = false }: {
             <PeakMeter read={readMasterLevels} label="Master level" />
           </div>
           <output className="strip-value">{displayDb(bus.master_db)}</output>
-          <div aria-hidden="true" />
+          <CopyBusControl key={row} row={row} choices={copySourceBusTabs(mixer, row, router, hideUnused)} onError={setRouteError} />
           <div className="master-footer">MASTER</div>
         </aside>
       </div>
