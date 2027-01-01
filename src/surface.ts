@@ -32,8 +32,12 @@ export function useControlSurface(
   strips: SurfaceStrip[] | null,
   onCommand: (command: SurfaceCommand) => void,
   master: SurfaceStrip | null = null,
+  // Live meters, one per strip, published without re-rendering the caller.
+  meters: { subscribe: (listener: () => void) => () => void; read: () => (number | null)[] } | null = null,
 ) {
   const owner = useRef(crypto.randomUUID());
+  const meterSource = useRef(meters);
+  meterSource.current = meters;
   const [focused, setFocused] = useState(() => document.hasFocus());
   const handler = useRef(onCommand);
   handler.current = onCommand;
@@ -67,8 +71,20 @@ export function useControlSurface(
   }, []);
 
   useEffect(() => {
-    const context = strips ? { strips, master } : null;
-    void invoke("surface_publish", { owner: owner.current, context, focused })
-      .catch((error: unknown) => console.error("Could not publish control surface context:", error));
+    let sent = "";
+    const publish = (onlyIfChanged: boolean) => {
+      const levels = meterSource.current?.read();
+      const key = levels?.map((db) => (db === null ? "" : Math.round(db))).join() ?? "";
+      if (onlyIfChanged && key === sent) return;
+      sent = key;
+      const context = strips ? {
+        strips: levels ? strips.map((strip, index) => ({ ...strip, meter_db: levels[index] ?? null })) : strips,
+        master,
+      } : null;
+      void invoke("surface_publish", { owner: owner.current, context, focused })
+        .catch((error: unknown) => console.error("Could not publish control surface context:", error));
+    };
+    publish(false);
+    return strips ? meterSource.current?.subscribe(() => publish(true)) : undefined;
   }, [focused, strips, master]);
 }

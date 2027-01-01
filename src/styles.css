@@ -369,7 +369,7 @@ textarea,
 .projectmix-meters { display: flex; flex: 0 0 auto; gap: 1px; padding: 8px 1px; }
 .projectmix-meter { position: relative; width: 4px; min-height: 0; overflow: hidden; border: 1px solid #42544b; background: #0a110e; }
 .projectmix-meter.is-unavailable { visibility: hidden; }
-.projectmix-meter-fill { position: absolute; inset: 0; background: linear-gradient(to top, #5fc487 0 70%, #e6bd5d 70% 90%, #e87366 90% 100%); clip-path: inset(calc(100% - var(--meter-level)) 0 0); transition: clip-path 120ms linear; }
+.projectmix-meter-fill { position: absolute; inset: 0; background: linear-gradient(to top, #5fc487 0 70%, #e6bd5d 70% 90%, #e87366 90% 100%); clip-path: inset(calc(100% - var(--meter-level)) 0 0); }
 .projectmix-fader:focus-within .projectmix-fader-cap { outline: 2px solid #e5a678; outline-offset: 2px; }
 .projectmix-fader-value { height: 18px; min-height: 18px; flex: 0 0 18px; color: #d9e3dc; font-family: "IBM Plex Mono", monospace; font-size: calc(8px * var(--font-scale, 1)); line-height: 18px; text-align: center; }
 .projectmix-dials { display: flex; height: 148px; min-width: 0; flex-direction: column; align-items: stretch; gap: 4px; }
@@ -711,7 +711,7 @@ textarea,
 .strip-fader:focus-within .strip-fader-cap { outline: 2px solid #e5a678; outline-offset: 2px; }
 .strip-meters { display: flex; width: 12px; height: 100%; gap: 2px; padding: 2px 0; }
 .strip-meter { position: relative; width: 100%; height: 100%; overflow: hidden; border: 1px solid #34463d; background: #0b1510; }
-.strip-meter-fill { position: absolute; inset: 0; background: linear-gradient(to top, #5ab886 0%, #7fc469 72%, #d7bc57 90%, #e1735f 100%); clip-path: inset(calc(100% - var(--level, 0%)) 0 0 0); transition: clip-path 90ms linear; }
+.strip-meter-fill { position: absolute; inset: 0; background: linear-gradient(to top, #5ab886 0%, #7fc469 72%, #d7bc57 90%, #e1735f 100%); clip-path: inset(calc(100% - var(--level, 0%)) 0 0 0); }
 .strip-value { color: #d9e3dc; font-family: "IBM Plex Mono", monospace; font-size: calc(9px * var(--font-scale, 1)); text-align: center; }
 .monitor-tab { display: flex; position: relative; width: 100%; height: 100%; min-height: 0; overflow: hidden; }
 .monitor-pairs { display: flex; flex: 1; min-width: 0; overflow-x: auto; }
@@ -1415,6 +1415,18 @@ textarea,
 }
 .matrix-viewport .rotary-cell {
   overflow: hidden;
+}
+
+/* The meter canvas lies exactly on top of the knob SVG. */
+.matrix-viewport .rotary-svg,
+.rotary-meter {
+  grid-area: 1 / 1;
+}
+
+.rotary-meter {
+  width: clamp(32px, 82%, 46px);
+  aspect-ratio: 1;
+  pointer-events: none;
 }
 
 .matrix-grid {

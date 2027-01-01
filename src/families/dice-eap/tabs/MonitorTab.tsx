@@ -86,15 +86,16 @@ function Fader({ value, disabled, label, onChange }: {
 }
 
 function Meter({ channels, levels, hardwareMute }: { channels: Channel[]; levels: number[]; hardwareMute: boolean }) {
-  useSyncExternalStore(matrixStore.subscribeMeters, matrixStore.getMeterRevision, matrixStore.getMeterRevision);
+  const snapshot = () => channels.map((channel, index) => {
+    const peak = matrixStore.getDestinationPeak(channel.meter_port);
+    const db = monitorMeterDb(peak, { ...channel, level: levels[index] }, hardwareMute);
+    return Math.round(monitorMeterPercent(db) * 2) / 2;
+  }).join(",");
+  const percents = useSyncExternalStore(matrixStore.subscribeMeters, snapshot, snapshot).split(",");
   return <div className="strip-meters" aria-label="Estimated post-fader output peaks"
     title="Estimated post-fader level; hardware Group Dim attenuation is not included">
-    {channels.map((channel, index) => {
-      const peak = matrixStore.getDestinationPeak(channel.meter_port);
-      const db = monitorMeterDb(peak, { ...channel, level: levels[index] }, hardwareMute);
-      return <div className="strip-meter" key={channel.meter_port}><div className="strip-meter-fill"
-        style={{ "--level": `${monitorMeterPercent(db)}%` } as CSSProperties} /></div>;
-    })}</div>;
+    {channels.map((channel, index) => <div className="strip-meter" key={channel.meter_port}><div className="strip-meter-fill"
+      style={{ "--level": `${percents[index]}%` } as CSSProperties} /></div>)}</div>;
 }
 
 export function MonitorTab({ node, active, saffirePro40 }: { node: string; active: boolean; saffirePro40: boolean }) {

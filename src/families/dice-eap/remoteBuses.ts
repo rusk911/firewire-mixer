@@ -81,6 +81,8 @@ export function useRemoteBuses(device: DeviceInfo, onError: (message: string) =>
     let ready = false;
     let pending: ReturnType<typeof remoteBuses> | undefined;
     let last = "";
+    let watched = true;
+    let lastMeterUpdate = 0;
 
     async function publish() {
       if (publishing || !pending) return;
@@ -89,7 +91,7 @@ export function useRemoteBuses(device: DeviceInfo, onError: (message: string) =>
         while (pending && !disposed) {
           const buses = pending;
           pending = undefined;
-          await invoke("publish_remote_buses", { node: device.node_path, guid, buses });
+          watched = await invoke<boolean>("publish_remote_buses", { node: device.node_path, guid, buses });
         }
       } catch (reason) {
         last = "";
@@ -137,7 +139,13 @@ export function useRemoteBuses(device: DeviceInfo, onError: (message: string) =>
       else { stopListening = unlisten; ready = true; update(); }
     }).catch((reason: unknown) => { if (!disposed) onError(`Remote mixer listener: ${String(reason)}`); });
     const unsubscribe = matrixStore.subscribe(update);
-    const unsubscribeMeters = enabled ? matrixStore.subscribeMeters(update) : () => {};
+    const updateMeters = () => {
+      // Without clients, 1 Hz is enough to keep the first snapshot fresh and to notice a new one.
+      if (!watched && Date.now() - lastMeterUpdate < 1000) return;
+      lastMeterUpdate = Date.now();
+      update();
+    };
+    const unsubscribeMeters = enabled ? matrixStore.subscribeMeters(updateMeters) : () => {};
     return () => {
       disposed = true;
       unsubscribe();
