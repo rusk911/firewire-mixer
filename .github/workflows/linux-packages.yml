@@ -92,7 +92,7 @@ jobs:
             set -euo pipefail
             git clone https://aur.archlinux.org/libhitaki-git.git /tmp/libhitaki-git
             cd /tmp/libhitaki-git
-            sed -i "s|libhitaki/COPYING|libhitaki/LICENSE|g" PKGBUILD
+            sed -i "/COPYING/d; /LICENSE.LESSER/d; /meson install/a find libhitaki -maxdepth 2 -type f \\( -iname \"LICENSE*\" -o -iname \"COPYING*\" \\) -exec install -Dm644 {} \"\$pkgdir/usr/share/licenses/\$pkgname/\" \\;" PKGBUILD
             PKGDEST="$1" makepkg --syncdeps --noconfirm --install
           ' _ "$GITHUB_WORKSPACE/arch-packages"
 
