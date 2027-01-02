@@ -10,11 +10,21 @@ use tauri::State;
 const SETTINGS_FILE: &str = "app-settings.json";
 const THEMES_DIRECTORY: &str = "themes";
 
-const BUILTIN_THEMES: [(&str, &str, &str); 4] = [
-    ("dark-gray", "Dark gray", include_str!("themes/dark-gray.css")),
-    ("light-ivory", "Light ivory", include_str!("themes/light-ivory.css")),
-    ("blue-aqua", "Blue aqua", include_str!("themes/blue-aqua.css")),
-    ("green-forest", "Green forest", include_str!("themes/green-forest.css")),
+const BUILTIN_THEMES: &[(&str, &str, &str)] = &[
+	("dark-gray", "Dark Gray", include_str!("themes/dark-gray.css")),
+	("light-ivory", "Light Ivory", include_str!("themes/light-ivory.css")),
+	("blue-aqua", "Blue Aqua", include_str!("themes/blue-aqua.css")),
+	("green-forest", "Green Forest", include_str!("themes/green-forest.css")),
+	("breeze", "Breeze", include_str!("themes/breeze.css")),
+	("catppuccin", "Catppuccin", include_str!("themes/catppuccin.css")),
+	("dark", "Classic Dark", include_str!("themes/dark.css")),
+	("everforest", "Everforest", include_str!("themes/everforest.css")),
+	("gruvbox", "Gruvbox", include_str!("themes/gruvbox.css")),
+	("high-contrast", "High Contrast", include_str!("themes/high-contrast.css")),
+	("light", "Light", include_str!("themes/light.css")),
+	("midnight", "Midnight Blue", include_str!("themes/midnight.css")),
+	("nordic", "Nordic", include_str!("themes/nordic.css")),
+	("tokyo-night", "Tokyo Night", include_str!("themes/tokyo-night.css")),
 ];
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -165,33 +175,61 @@ pub fn selected_theme_css() -> Result<String, String> {
 
 #[tauri::command]
 pub fn get_theme_catalog(runtime: State<'_, SettingsRuntime>) -> Result<(String, Vec<ThemeInfo>), String> {
-    let _guard = runtime.lock.lock().map_err(|error| format!("Application settings lock failed: {error}"))?;
-    let settings = load(&settings_directory()?)?;
-    let mut themes = BUILTIN_THEMES.iter().map(|(id, name, _)| ThemeInfo {
-        id: (*id).to_owned(), name: (*name).to_owned(), builtin: true,
-    }).collect::<Vec<_>>();
-    let directory = themes_directory()?;
-    {
-        match fs::read_dir(directory) {
-            Ok(entries) => for entry in entries {
-                let entry = entry.map_err(|error| format!("Could not list user themes: {error}"))?;
-                if !entry.file_type().map_err(|error| format!("Could not inspect user theme: {error}"))?.is_file()
-                    || entry.path().extension().and_then(|extension| extension.to_str()) != Some("css") {
-                    continue;
-                }
-                let path = entry.path();
-                let Some(id) = path.file_stem().and_then(|stem| stem.to_str()) else { continue };
-                if theme_id(id).ok().as_deref() != Some(id) || builtin_theme(id).is_some() {
-                    continue;
-                }
-                themes.push(ThemeInfo { id: id.to_owned(), name: id.replace('-', " "), builtin: false });
-            },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(format!("Could not list user themes: {error}")),
-        }
-    }
-    themes.sort_by(|left, right| left.name.to_lowercase().cmp(&right.name.to_lowercase()));
-    Ok((settings.theme, themes))
+	let _guard = runtime.lock.lock().map_err(|error| format!("Application settings lock failed: {error}"))?;
+	let settings = load(&settings_directory()?)?;
+	let mut themes = BUILTIN_THEMES.iter().map(|(id, name, _)| ThemeInfo {
+		id: (*id).to_owned(),
+		name: (*name).to_owned(),
+		builtin: true,
+	}).collect::<Vec<_>>();
+
+	let directory = themes_directory()?;
+
+	match fs::read_dir(directory) {
+		Ok(entries) => {
+			for entry in entries {
+				let entry = entry.map_err(|error| format!("Could not list user themes: {error}"))?;
+
+				if !entry.file_type().map_err(|error| format!("Could not inspect user theme: {error}"))?.is_file()
+					|| entry.path().extension().and_then(|extension| extension.to_str()) != Some("css") {
+					continue;
+				}
+
+				let path = entry.path();
+				let Some(id) = path.file_stem().and_then(|stem| stem.to_str()) else {
+					continue;
+				};
+
+				if theme_id(id).ok().as_deref() != Some(id) || builtin_theme(id).is_some() {
+					continue;
+				}
+
+				let name = id
+					.split('-')
+					.map(|word| {
+						let mut chars = word.chars();
+						match chars.next() {
+							Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+							None => String::new(),
+						}
+					})
+					.collect::<Vec<_>>()
+					.join(" ");
+
+				themes.push(ThemeInfo {
+					id: id.to_owned(),
+					name,
+					builtin: false,
+				});
+			}
+		},
+		Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+		Err(error) => return Err(format!("Could not list user themes: {error}")),
+	}
+
+	themes.sort_by(|left, right| left.name.to_lowercase().cmp(&right.name.to_lowercase()));
+
+	Ok((settings.theme, themes))
 }
 
 #[tauri::command]
